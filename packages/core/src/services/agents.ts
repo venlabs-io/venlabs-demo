@@ -95,7 +95,7 @@ export async function ensureSystemAgents(ctx: CoreContext, workspaceId: string):
       name: "Website Enricher",
       kind: "custom" as const,
       description:
-        "Researches the company with Parallel and fills the empty facts on the company page: what they do, sector, location, founding year, team size, round, ask, valuation, LinkedIn, and founders.",
+        "Researches the company with Parallel and fills the empty facts on the company page: what they do, sector, location, founding year, team size, round, ask, valuation, ARR, growth, burn, cash, runway, LinkedIn, and founders.",
       instructions:
         "Research the company from public sources via Parallel. Fill only empty company-page fields. Never clobber human input.",
       config: {},

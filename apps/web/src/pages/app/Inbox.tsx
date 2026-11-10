@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import {
@@ -37,7 +38,8 @@ const TABS = ["all", "queued", "processing", "processed", "failed"] as const;
 
 export default function Inbox() {
   const qc = useQueryClient();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(params.get("email"));
   const [tab, setTab] = useState<(typeof TABS)[number]>("all");
 
   const emailsQ = useQuery({

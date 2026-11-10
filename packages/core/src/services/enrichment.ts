@@ -70,6 +70,11 @@ export async function enrichCompanyFromDomain(
   }
   if (company.askAmount == null && profile.askUsd != null) patch.askAmount = String(profile.askUsd);
   if (company.valuation == null && profile.valuationUsd != null) patch.valuation = String(profile.valuationUsd);
+  if (company.arrUsd == null && profile.arrUsd != null) patch.arrUsd = String(profile.arrUsd);
+  if (company.yoyGrowthPct == null && profile.yoyGrowthPct != null) patch.yoyGrowthPct = String(profile.yoyGrowthPct);
+  if (company.netBurnUsd == null && profile.netBurnUsd != null) patch.netBurnUsd = String(profile.netBurnUsd);
+  if (company.cashUsd == null && profile.cashUsd != null) patch.cashUsd = String(profile.cashUsd);
+  if (company.runwayMonths == null && profile.runwayMonths != null) patch.runwayMonths = profile.runwayMonths;
 
   const foundersAdded = await fillFounders(ctx, workspaceId, companyId, profile);
 

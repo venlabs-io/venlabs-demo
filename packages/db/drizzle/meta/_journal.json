@@ -64,6 +64,13 @@
       "when": 1791497641376,
       "tag": "0008_productive_vector",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794290000000,
+      "tag": "0009_company_operating_metrics",
+      "breakpoints": true
     }
   ]
 }
