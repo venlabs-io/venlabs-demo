@@ -20,6 +20,11 @@ export interface ParallelCompanyProfile {
   latestRound: string;
   askUsd: number | null;
   valuationUsd: number | null;
+  arrUsd: number | null;
+  yoyGrowthPct: number | null;
+  netBurnUsd: number | null;
+  cashUsd: number | null;
+  runwayMonths: number | null;
   linkedinUrl: string;
   founders: ParallelFounder[];
 }
@@ -38,6 +43,11 @@ const OUTPUT_SCHEMA = {
       "latest_round",
       "ask_usd",
       "valuation_usd",
+      "arr_usd",
+      "yoy_growth_pct",
+      "net_burn_usd",
+      "cash_usd",
+      "runway_months",
       "linkedin_url",
       "founders",
     ],
@@ -75,6 +85,27 @@ const OUTPUT_SCHEMA = {
       valuation_usd: {
         type: ["integer", "null"],
         description: "Last known valuation in USD, or null if unknown.",
+      },
+      arr_usd: {
+        type: ["integer", "null"],
+        description: "Current annual recurring revenue in USD, or null if unknown. Do not guess.",
+      },
+      yoy_growth_pct: {
+        type: ["number", "null"],
+        description:
+          "Year-over-year revenue growth as a percent, e.g. 180 for 180%. Null if unknown. Do not convert from a multiple.",
+      },
+      net_burn_usd: {
+        type: ["integer", "null"],
+        description: "Net burn in USD per month if stated, or null if unknown. Do not guess.",
+      },
+      cash_usd: {
+        type: ["integer", "null"],
+        description: "Cash on hand in USD, or null if unknown.",
+      },
+      runway_months: {
+        type: ["integer", "null"],
+        description: "Runway in months, or null if unknown.",
       },
       linkedin_url: {
         type: "string",
@@ -129,6 +160,11 @@ export function parseParallelProfile(content: unknown): ParallelCompanyProfile |
     latestRound: text(row.latest_round).slice(0, 160),
     askUsd: intInRange(row.ask_usd, 1, 1_000_000_000_000),
     valuationUsd: intInRange(row.valuation_usd, 1, 10_000_000_000_000),
+    arrUsd: intInRange(row.arr_usd, 1, 1_000_000_000_000),
+    yoyGrowthPct: numInRange(row.yoy_growth_pct, 0, 5_000),
+    netBurnUsd: intInRange(row.net_burn_usd, 1, 1_000_000_000_000),
+    cashUsd: intInRange(row.cash_usd, 1, 1_000_000_000_000),
+    runwayMonths: intInRange(row.runway_months, 1, 240),
     linkedinUrl: cleanHttpUrl(row.linkedin_url),
     founders: parseFounders(row.founders),
   };
@@ -142,6 +178,11 @@ export function parseParallelProfile(content: unknown): ParallelCompanyProfile |
     profile.employeeCount != null ||
     profile.askUsd != null ||
     profile.valuationUsd != null ||
+    profile.arrUsd != null ||
+    profile.yoyGrowthPct != null ||
+    profile.netBurnUsd != null ||
+    profile.cashUsd != null ||
+    profile.runwayMonths != null ||
     profile.founders.length > 0;
   if (!hasFact) return null;
   return profile;
@@ -182,6 +223,12 @@ function parseFounders(value: unknown): ParallelFounder[] {
 function intInRange(value: unknown, min: number, max: number): number | null {
   const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
   if (!Number.isInteger(n) || n < min || n > max) return null;
+  return n;
+}
+
+function numInRange(value: unknown, min: number, max: number): number | null {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  if (!Number.isFinite(n) || n < min || n > max) return null;
   return n;
 }
 

@@ -220,6 +220,11 @@ export async function createCompany(
         roundLabel: input.roundLabel ?? null,
         askAmount: input.askAmount != null ? String(input.askAmount) : null,
         valuation: input.valuation != null ? String(input.valuation) : null,
+        arrUsd: input.arrUsd != null ? String(input.arrUsd) : null,
+        yoyGrowthPct: input.yoyGrowthPct != null ? String(input.yoyGrowthPct) : null,
+        netBurnUsd: input.netBurnUsd != null ? String(input.netBurnUsd) : null,
+        cashUsd: input.cashUsd != null ? String(input.cashUsd) : null,
+        runwayMonths: input.runwayMonths ?? null,
         firmInvested: input.firmInvested ?? null,
         syndicateStatus: input.syndicateStatus ?? null,
         submittedAt: input.submittedAt ? new Date(input.submittedAt) : null,
@@ -275,6 +280,11 @@ export async function updateCompany(
       mergeWithExisting: _ignored,
       askAmount,
       valuation,
+      arrUsd,
+      yoyGrowthPct,
+      netBurnUsd,
+      cashUsd,
+      runwayMonths,
       nextStepAt,
       submittedAt,
       ...rest
@@ -290,6 +300,11 @@ export async function updateCompany(
             : undefined,
         ...(askAmount !== undefined ? { askAmount: askAmount === null ? null : String(askAmount) } : {}),
         ...(valuation !== undefined ? { valuation: valuation === null ? null : String(valuation) } : {}),
+        ...(arrUsd !== undefined ? { arrUsd: arrUsd === null ? null : String(arrUsd) } : {}),
+        ...(yoyGrowthPct !== undefined ? { yoyGrowthPct: yoyGrowthPct === null ? null : String(yoyGrowthPct) } : {}),
+        ...(netBurnUsd !== undefined ? { netBurnUsd: netBurnUsd === null ? null : String(netBurnUsd) } : {}),
+        ...(cashUsd !== undefined ? { cashUsd: cashUsd === null ? null : String(cashUsd) } : {}),
+        ...(runwayMonths !== undefined ? { runwayMonths } : {}),
         ...(nextStepAt !== undefined
           ? { nextStepAt: nextStepAt === null ? null : new Date(nextStepAt) }
           : {}),
@@ -452,6 +467,11 @@ export async function mergeCompany(
     }
     if (into.foundedYear === null && from.foundedYear) patch.foundedYear = from.foundedYear;
     if (into.employeeCount === null && from.employeeCount) patch.employeeCount = from.employeeCount;
+    if (into.arrUsd == null && from.arrUsd != null) patch.arrUsd = from.arrUsd;
+    if (into.yoyGrowthPct == null && from.yoyGrowthPct != null) patch.yoyGrowthPct = from.yoyGrowthPct;
+    if (into.netBurnUsd == null && from.netBurnUsd != null) patch.netBurnUsd = from.netBurnUsd;
+    if (into.cashUsd == null && from.cashUsd != null) patch.cashUsd = from.cashUsd;
+    if (into.runwayMonths == null && from.runwayMonths != null) patch.runwayMonths = from.runwayMonths;
     if (Object.keys(patch).length) {
       await tx.update(companies).set(patch).where(eq(companies.id, into.id));
     }

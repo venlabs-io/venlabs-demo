@@ -54,6 +54,11 @@ interface Company {
   roundLabel: string | null;
   askAmount: number | null;
   valuation: number | null;
+  arrUsd: number | null;
+  yoyGrowthPct: number | null;
+  netBurnUsd: number | null;
+  cashUsd: number | null;
+  runwayMonths: number | null;
   firmInvested: boolean | null;
   syndicateStatus: "queued" | "presented" | null;
   submittedAt: string | null;
@@ -358,7 +363,12 @@ export default function CompanyDetail() {
           <Meta label="Team" value={c.employeeCount != null ? c.employeeCount.toLocaleString() : "—"} />
           <Meta label="Round" value={c.roundLabel || c.roundStage || "—"} />
           <Meta label="Ask" value={money(c.askAmount)} accent />
+          <Meta label="ARR" value={money(c.arrUsd)} />
+          <Meta label="YoY" value={c.yoyGrowthPct != null ? `${Number.isInteger(c.yoyGrowthPct) ? c.yoyGrowthPct : c.yoyGrowthPct.toFixed(1)}%` : "—"} />
           <Meta label="Valuation" value={money(c.valuation)} />
+          {c.netBurnUsd != null && <Meta label="Net burn" value={`${money(c.netBurnUsd)}/mo`} />}
+          {c.cashUsd != null && <Meta label="Cash" value={money(c.cashUsd)} />}
+          {c.runwayMonths != null && <Meta label="Runway" value={`${c.runwayMonths} mo`} />}
           {c.submittedAt && (
             <Meta
               label="Submitted"

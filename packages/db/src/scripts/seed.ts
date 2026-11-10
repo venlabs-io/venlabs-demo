@@ -142,13 +142,14 @@ async function main() {
   type CompanySeed = {
     name: string; domain: string; sector: string; geo: string; employees: number;
     founded: number; description: string; stageName: string; round: string;
-    ask?: string; owner: typeof gp | typeof principal | typeof analyst;
+    ask?: string; arr?: string; yoy?: string;
+    owner: typeof gp | typeof principal | typeof analyst;
     source: "email" | "upload" | "link" | "manual" | "form";
     ageDays: number; founder: string; founderEmail: string; portfolio?: boolean;
   };
 
   const companySeeds: CompanySeed[] = [
-    { name: "QuantumLeap AI", domain: "quantumleap.ai", sector: "AI/ML", geo: "SF Bay Area", employees: 24, founded: 2023, description: "Foundation-model inference optimization layer cutting GPU spend 60%.", stageName: "Partner Meeting", round: "Series A", ask: "15000000", owner: gp, source: "email", ageDays: 21, founder: "Priya Sharma", founderEmail: "priya@quantumleap.ai" },
+    { name: "QuantumLeap AI", domain: "quantumleap.ai", sector: "AI/ML", geo: "SF Bay Area", employees: 24, founded: 2023, description: "Foundation-model inference optimization layer cutting GPU spend 60%.", stageName: "Partner Meeting", round: "Series A", ask: "15000000", arr: "4200000", yoy: "180", owner: gp, source: "email", ageDays: 21, founder: "Priya Sharma", founderEmail: "priya@quantumleap.ai" },
     { name: "DataFlow Systems", domain: "dataflow.dev", sector: "Dev Tools", geo: "Remote", employees: 11, founded: 2024, description: "Realtime data pipeline observability for platform teams.", stageName: "Due Diligence", round: "Seed", ask: "5000000", owner: principal, source: "email", ageDays: 14, founder: "Marcus Chen", founderEmail: "marcus@dataflow.dev" },
     { name: "SecureNet Labs", domain: "securenetlabs.io", sector: "Defense", geo: "Austin", employees: 18, founded: 2023, description: "Zero-trust network fabric for critical infrastructure.", stageName: "Due Diligence", round: "Series A", ask: "12000000", owner: gp, source: "link", ageDays: 30, founder: "Dana Okafor", founderEmail: "dana@securenetlabs.io" },
     { name: "CloudScale", domain: "cloudscale.sh", sector: "Dev Tools", geo: "SF Bay Area", employees: 32, founded: 2022, description: "Autoscaling control plane for Kubernetes fleets.", stageName: "Committed", round: "Series B", ask: "25000000", owner: gp, source: "manual", ageDays: 90, founder: "Jonas Weber", founderEmail: "jonas@cloudscale.sh", portfolio: true },
@@ -187,6 +188,8 @@ async function main() {
         ownerUserId: cs.owner.id,
         roundStage: cs.round,
         askAmount: cs.ask ?? null,
+        arrUsd: cs.arr ?? null,
+        yoyGrowthPct: cs.yoy ?? null,
         position: (() => {
           const last = stageLastPos.get(cs.stageName) ?? null;
           const next = generateKeyBetween(last, null);
