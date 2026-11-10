@@ -10,6 +10,7 @@ import {
   IconArrowUpRight, IconBot, IconDoc, IconSpark, IconUser,
 } from "../../components/icons";
 import { isScreenTag, parseScreenTag, stripScreenTags, upsertScreenTag, type ScreenRec } from "../../lib/screenTag";
+import FinancialsCard from "./FinancialsCard";
 
 function ScreenBadge({
   recommendation,
@@ -158,10 +159,17 @@ export default function CompanyDetail() {
     },
   });
 
+  const activityQ = useQuery({
+    queryKey: ["activity", id],
+    queryFn: () => api.get<{ items: Activity[] }>(`/activity?companyId=${id}&limit=30`),
+    enabled: !!id,
+    refetchInterval: (q) => (enricherPending(q.state.data?.items ?? []) ? 2500 : false),
+  });
   const companyQ = useQuery({
     queryKey: ["company", id],
     queryFn: () => api.get<Company>(`/companies/${id}`),
     enabled: !!id,
+    refetchInterval: () => (enricherPending(activityQ.data?.items ?? []) ? 2500 : false),
   });
   const stagesQ = useQuery({ queryKey: ["pipelines"], queryFn: () => api.get<Array<{ id: string; name: string; stages: Stage[] }>>("/pipelines") });
   const docsQ = useQuery({
@@ -172,11 +180,6 @@ export default function CompanyDetail() {
   const notesQ = useQuery({
     queryKey: ["notes", id],
     queryFn: () => api.get<Note[]>(`/notes?companyId=${id}`),
-    enabled: !!id,
-  });
-  const activityQ = useQuery({
-    queryKey: ["activity", id],
-    queryFn: () => api.get<{ items: Activity[] }>(`/activity?companyId=${id}&limit=30`),
     enabled: !!id,
   });
   const allCompaniesQ = useQuery({
@@ -363,12 +366,7 @@ export default function CompanyDetail() {
           <Meta label="Team" value={c.employeeCount != null ? c.employeeCount.toLocaleString() : "—"} />
           <Meta label="Round" value={c.roundLabel || c.roundStage || "—"} />
           <Meta label="Ask" value={money(c.askAmount)} accent />
-          <Meta label="ARR" value={money(c.arrUsd)} />
-          <Meta label="YoY" value={c.yoyGrowthPct != null ? `${Number.isInteger(c.yoyGrowthPct) ? c.yoyGrowthPct : c.yoyGrowthPct.toFixed(1)}%` : "—"} />
           <Meta label="Valuation" value={money(c.valuation)} />
-          {c.netBurnUsd != null && <Meta label="Net burn" value={`${money(c.netBurnUsd)}/mo`} />}
-          {c.cashUsd != null && <Meta label="Cash" value={money(c.cashUsd)} />}
-          {c.runwayMonths != null && <Meta label="Runway" value={`${c.runwayMonths} mo`} />}
           {c.submittedAt && (
             <Meta
               label="Submitted"
@@ -461,6 +459,21 @@ export default function CompanyDetail() {
           setThesisOpen(true);
           genThesis.mutate();
         }}
+      />
+
+      <FinancialsCard
+        companyId={c.id}
+        companyName={c.name}
+        domain={c.domain}
+        values={{
+          arrUsd: c.arrUsd,
+          yoyGrowthPct: c.yoyGrowthPct,
+          netBurnUsd: c.netBurnUsd,
+          cashUsd: c.cashUsd,
+          runwayMonths: c.runwayMonths,
+        }}
+        activity={activityQ.data?.items ?? []}
+        founders={contactsQ.data ?? []}
       />
 
       <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_300px]">
@@ -1257,6 +1270,15 @@ function uniqueNotes(items: Note[]): Note[] {
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
+  });
+}
+
+function enricherPending(items: Activity[]): boolean {
+  return items.some((a) => {
+    const name = typeof a.data?.agentName === "string" ? a.data.agentName : "";
+    const isEnricher = name === "Website Enricher" || a.summary.startsWith("Website Enricher");
+    if (!isEnricher) return false;
+    return a.type === "agent_run.queued" || a.type === "agent_run.running";
   });
 }
 
