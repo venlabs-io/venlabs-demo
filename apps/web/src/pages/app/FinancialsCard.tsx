@@ -65,6 +65,7 @@ function isEnricher(a: ActivityItem): boolean {
     name === "Website Enricher" ||
     a.summary.startsWith("Website Enricher") ||
     a.summary.startsWith("Enriched ") ||
+    a.summary.startsWith("Parallel researched ") ||
     /with Parallel/.test(a.summary)
   );
 }
@@ -93,8 +94,13 @@ function skipReason(activity: ActivityItem[]): string | null {
     if (!isEnricher(a)) continue;
     const output =
       a.data?.output && typeof a.data.output === "object" ? (a.data.output as Record<string, unknown>) : null;
-    if (typeof output?.detail === "string" && output.detail) return output.detail;
-    if (/Couldn't enrich|skipped/i.test(a.summary)) return a.summary;
+    if (typeof output?.detail === "string" && output.detail) {
+      if (output.detail.trim() === "no public financials") {
+        return "Parallel researched this company and found no public ARR, growth, burn, cash, or runway.";
+      }
+      return output.detail;
+    }
+    if (/Couldn't enrich|skipped|Parallel researched /i.test(a.summary)) return a.summary;
   }
   return null;
 }

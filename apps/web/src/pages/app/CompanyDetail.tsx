@@ -1347,6 +1347,9 @@ function presentActivitySummary(a: Activity): string {
   if ((agentName === "Website Enricher" || a.summary.startsWith("Website Enricher")) && output && output.enriched === false) {
     const domain = typeof output.domain === "string" && output.domain && output.domain !== "skipped" ? output.domain : "this company";
     const detail = typeof output.detail === "string" ? output.detail.replace(/^skipped:\s*/, "") : "there wasn't enough to use";
+    if (detail.trim() === "no public financials") {
+      return `Parallel researched ${domain} and found no public ARR, growth, burn, cash, or runway.`;
+    }
     if (detail.trim() === "nothing to fill") {
       return `${domain} is already filled in. Parallel only writes empty fields, and it found nothing new to add.`;
     }

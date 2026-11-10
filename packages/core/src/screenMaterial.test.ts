@@ -15,6 +15,9 @@ describe("screen material", () => {
     expect(explainEnrichmentSkip("example.com", "nothing to fill")).toBe(
       "example.com is already filled in. Parallel only writes empty fields, and it found nothing new to add.",
     );
+    expect(explainEnrichmentSkip("devin.ai", "no public financials")).toBe(
+      "Parallel researched devin.ai and found no public ARR, growth, burn, cash, or runway.",
+    );
     expect(explainEnrichmentSkip("example.com", "fetch timeout — no html")).toContain("didn't respond");
   });
 

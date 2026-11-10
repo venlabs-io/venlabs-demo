@@ -114,7 +114,19 @@ export async function enrichCompanyFromDomain(
   }
 
   if (foundersAdded) updated = true;
-  if (!updated) return { enriched: false, detail: "nothing to fill", domain: company.domain };
+  if (!updated) {
+    const financialsEmpty =
+      company.arrUsd == null &&
+      company.yoyGrowthPct == null &&
+      company.netBurnUsd == null &&
+      company.cashUsd == null &&
+      company.runwayMonths == null;
+    return {
+      enriched: false,
+      detail: financialsEmpty ? "no public financials" : "nothing to fill",
+      domain: company.domain,
+    };
+  }
 
   if (opts.announce !== false) await logActivity(ctx, ctx.db, {
     workspaceId,
