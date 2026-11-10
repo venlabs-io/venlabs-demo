@@ -61,4 +61,23 @@ describe("parseParallelProfile", () => {
       }),
     ).toBeNull();
   });
+
+  it("reads dollar-suffix financials and percent strings", () => {
+    const profile = parseParallelProfile({
+      arr_usd: "$4.2M",
+      yoy_growth_pct: "180%",
+      net_burn_usd: "250k",
+      cash_usd: 8_000_000.4,
+      runway_months: 18,
+    });
+    expect(profile?.arrUsd).toBe(4_200_000);
+    expect(profile?.yoyGrowthPct).toBe(180);
+    expect(profile?.netBurnUsd).toBe(250_000);
+    expect(profile?.cashUsd).toBe(8_000_000);
+    expect(profile?.runwayMonths).toBe(18);
+  });
+
+  it("does not treat a unitless 4.2 as four dollars of ARR", () => {
+    expect(parseParallelProfile({ arr_usd: 4.2 })?.arrUsd ?? null).toBeNull();
+  });
 });

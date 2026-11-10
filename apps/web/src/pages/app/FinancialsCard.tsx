@@ -53,7 +53,7 @@ function patchedKeys(activity: ActivityItem[]): Set<string> {
     const detail = typeof output?.detail === "string" ? output.detail : "";
     const patched = detail.startsWith("patched ") ? detail.slice("patched ".length) : "";
     if (patched) for (const k of patched.split(",")) keys.add(k.trim());
-    const summaryMatch = a.summary.match(/Researched .+ with Parallel \((.+)\)/);
+    const summaryMatch = a.summary.match(/(?:Researched .+ with Parallel|Enriched [^()]+)\s*\((.+)\)/);
     if (summaryMatch?.[1]) for (const k of summaryMatch[1].split(",")) keys.add(k.trim());
   }
   return keys;
@@ -61,7 +61,12 @@ function patchedKeys(activity: ActivityItem[]): Set<string> {
 
 function isEnricher(a: ActivityItem): boolean {
   const name = typeof a.data?.agentName === "string" ? a.data.agentName : "";
-  return name === "Website Enricher" || a.summary.startsWith("Website Enricher") || /with Parallel/.test(a.summary);
+  return (
+    name === "Website Enricher" ||
+    a.summary.startsWith("Website Enricher") ||
+    a.summary.startsWith("Enriched ") ||
+    /with Parallel/.test(a.summary)
+  );
 }
 
 function enricherState(activity: ActivityItem[]): "pending" | "ok" | "skipped" | "none" {
@@ -71,7 +76,13 @@ function enricherState(activity: ActivityItem[]): "pending" | "ok" | "skipped" |
     if (a.type === "agent_run.queued" || a.type === "agent_run.running") return "pending";
     const output =
       a.data?.output && typeof a.data.output === "object" ? (a.data.output as Record<string, unknown>) : null;
-    if (output?.enriched === true || /Researched .+ with Parallel/.test(a.summary)) return "ok";
+    if (
+      output?.enriched === true ||
+      /Researched .+ with Parallel/.test(a.summary) ||
+      /^Enriched /.test(a.summary)
+    ) {
+      return "ok";
+    }
     if (output?.enriched === false || /skipped|Couldn't enrich/i.test(a.summary)) skipped = true;
   }
   return skipped ? "skipped" : "none";
@@ -216,9 +227,11 @@ export default function FinancialsCard({
         <p className="border-t border-paper-900/[0.08] px-3 py-2 text-[12px] leading-4 text-paper-600">
           {state === "skipped"
             ? skipReason(activity) ?? "Enrichment did not fill these rows."
-            : filled.length > 0
-              ? `Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")}.`
-              : `Empty until Website Enricher runs${domain ? ` on ${domain}` : ""}.`}
+            : state === "ok"
+              ? `Website Enricher ran. Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")} — Parallel only writes a number when it finds a public figure.`
+              : filled.length > 0
+                ? `Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")}.`
+                : `Empty until Website Enricher runs${domain ? ` on ${domain}` : ""}.`}
         </p>
       )}
 

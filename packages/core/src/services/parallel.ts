@@ -29,7 +29,8 @@ export interface ParallelCompanyProfile {
   founders: ParallelFounder[];
 }
 
-const OUTPUT_SCHEMA = {
+/** Core is reliable up to ~10 output fields. Profile and financials are separate runs. */
+const PROFILE_OUTPUT_SCHEMA = {
   type: "json",
   json_schema: {
     type: "object",
@@ -43,11 +44,6 @@ const OUTPUT_SCHEMA = {
       "latest_round",
       "ask_usd",
       "valuation_usd",
-      "arr_usd",
-      "yoy_growth_pct",
-      "net_burn_usd",
-      "cash_usd",
-      "runway_months",
       "linkedin_url",
       "founders",
     ],
@@ -86,27 +82,6 @@ const OUTPUT_SCHEMA = {
         type: ["integer", "null"],
         description: "Last known valuation in USD, or null if unknown.",
       },
-      arr_usd: {
-        type: ["integer", "null"],
-        description: "Current annual recurring revenue in USD, or null if unknown. Do not guess.",
-      },
-      yoy_growth_pct: {
-        type: ["number", "null"],
-        description:
-          "Year-over-year revenue growth as a percent, e.g. 180 for 180%. Null if unknown. Do not convert from a multiple.",
-      },
-      net_burn_usd: {
-        type: ["integer", "null"],
-        description: "Net burn in USD per month if stated, or null if unknown. Do not guess.",
-      },
-      cash_usd: {
-        type: ["integer", "null"],
-        description: "Cash on hand in USD, or null if unknown.",
-      },
-      runway_months: {
-        type: ["integer", "null"],
-        description: "Runway in months, or null if unknown.",
-      },
       linkedin_url: {
         type: "string",
         description: "Company LinkedIn URL, or empty string if unknown.",
@@ -123,6 +98,40 @@ const OUTPUT_SCHEMA = {
             title: { type: "string", description: "Role, such as CEO, or empty string." },
           },
         },
+      },
+    },
+  },
+};
+
+const FINANCIALS_OUTPUT_SCHEMA = {
+  type: "json",
+  json_schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["arr_usd", "yoy_growth_pct", "net_burn_usd", "cash_usd", "runway_months"],
+    properties: {
+      arr_usd: {
+        type: ["integer", "null"],
+        description:
+          "Public annual recurring revenue as an integer USD amount (4200000, not 4.2). Search the company site, news, interviews, fundraising coverage, and company databases. Null if no public figure exists. Do not guess.",
+      },
+      yoy_growth_pct: {
+        type: ["number", "null"],
+        description:
+          "Year-over-year revenue growth as a percent (180 for 180%). Search the same public sources. Null if unknown. Do not convert from a multiple.",
+      },
+      net_burn_usd: {
+        type: ["integer", "null"],
+        description:
+          "Net burn in USD per month as an integer (250000, not 0.25). Search public sources. Null if unknown. Do not guess.",
+      },
+      cash_usd: {
+        type: ["integer", "null"],
+        description: "Cash on hand in USD as an integer. Search public sources. Null if unknown.",
+      },
+      runway_months: {
+        type: ["integer", "null"],
+        description: "Runway in months. Search public sources. Null if unknown.",
       },
     },
   },
@@ -158,12 +167,12 @@ export function parseParallelProfile(content: unknown): ParallelCompanyProfile |
     foundedYear: year,
     employeeCount: employees,
     latestRound: text(row.latest_round).slice(0, 160),
-    askUsd: intInRange(row.ask_usd, 1, 1_000_000_000_000),
-    valuationUsd: intInRange(row.valuation_usd, 1, 10_000_000_000_000),
-    arrUsd: intInRange(row.arr_usd, 1, 1_000_000_000_000),
-    yoyGrowthPct: numInRange(row.yoy_growth_pct, 0, 5_000),
-    netBurnUsd: intInRange(row.net_burn_usd, 1, 1_000_000_000_000),
-    cashUsd: intInRange(row.cash_usd, 1, 1_000_000_000_000),
+    askUsd: parseUsd(row.ask_usd),
+    valuationUsd: parseUsd(row.valuation_usd, 1, 10_000_000_000_000),
+    arrUsd: parseUsd(row.arr_usd),
+    yoyGrowthPct: numInRange(stripPercent(row.yoy_growth_pct), 0, 5_000),
+    netBurnUsd: parseUsd(row.net_burn_usd),
+    cashUsd: parseUsd(row.cash_usd),
     runwayMonths: intInRange(row.runway_months, 1, 240),
     linkedinUrl: cleanHttpUrl(row.linkedin_url),
     founders: parseFounders(row.founders),
@@ -232,6 +241,33 @@ function numInRange(value: unknown, min: number, max: number): number | null {
   return n;
 }
 
+function stripPercent(value: unknown): unknown {
+  if (typeof value === "string" && value.trim().endsWith("%")) return value.trim().slice(0, -1);
+  return value;
+}
+
+/** Integer USD. Accepts 4200000, "4200000", or "$4.2M". Drops unitless 4.2 so millions are not stored as $4. */
+function parseUsd(value: unknown, min = 1, max = 1_000_000_000_000): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (!Number.isInteger(value) && Math.abs(value) < 1000) return null;
+    const n = Math.round(value);
+    if (n < min || n > max) return null;
+    return n;
+  }
+  if (typeof value !== "string") return null;
+  const s = value.trim().toLowerCase().replace(/[$,\s]/g, "");
+  const m = s.match(/^(-?\d+(?:\.\d+)?)(k|m|mm|b)?$/);
+  if (!m) return null;
+  const raw = Number(m[1]);
+  if (!Number.isFinite(raw)) return null;
+  const unit = m[2];
+  const mul = unit === "k" ? 1e3 : unit === "m" || unit === "mm" ? 1e6 : unit === "b" ? 1e9 : 1;
+  if (!unit && !Number.isInteger(raw) && Math.abs(raw) < 1000) return null;
+  const n = Math.round(raw * mul);
+  if (n < min || n > max) return null;
+  return n;
+}
+
 export async function researchCompany(input: {
   name: string;
   domain: string;
@@ -240,14 +276,53 @@ export async function researchCompany(input: {
   if (!apiKey) return { error: "PARALLEL_API_KEY is not set" };
 
   const processor = process.env.PARALLEL_PROCESSOR?.trim() || "core";
+  const payload = { company_name: input.name, company_website: input.domain };
+  const [profileResult, financialsResult] = await Promise.all([
+    runParallelTask(apiKey, processor, payload, PROFILE_OUTPUT_SCHEMA),
+    runParallelTask(apiKey, processor, payload, FINANCIALS_OUTPUT_SCHEMA),
+  ]);
+  if ("error" in profileResult && "error" in financialsResult) {
+    return { error: profileResult.error };
+  }
+  const profile =
+    "content" in profileResult ? parseParallelProfile(profileResult.content) : null;
+  const financials =
+    "content" in financialsResult ? parseParallelProfile(financialsResult.content) : null;
+  if (!profile && !financials) return { error: "Parallel returned no company profile" };
+  const merged: ParallelCompanyProfile = {
+    description: profile?.description ?? "",
+    sector: profile?.sector ?? "",
+    location: profile?.location ?? "",
+    foundedYear: profile?.foundedYear ?? null,
+    employeeCount: profile?.employeeCount ?? null,
+    latestRound: profile?.latestRound ?? "",
+    askUsd: profile?.askUsd ?? null,
+    valuationUsd: profile?.valuationUsd ?? null,
+    arrUsd: financials?.arrUsd ?? profile?.arrUsd ?? null,
+    yoyGrowthPct: financials?.yoyGrowthPct ?? profile?.yoyGrowthPct ?? null,
+    netBurnUsd: financials?.netBurnUsd ?? profile?.netBurnUsd ?? null,
+    cashUsd: financials?.cashUsd ?? profile?.cashUsd ?? null,
+    runwayMonths: financials?.runwayMonths ?? profile?.runwayMonths ?? null,
+    linkedinUrl: profile?.linkedinUrl ?? "",
+    founders: profile?.founders ?? [],
+  };
+  return { profile: merged };
+}
+
+async function runParallelTask(
+  apiKey: string,
+  processor: string,
+  payload: { company_name: string; company_website: string },
+  outputSchema: unknown,
+): Promise<{ content: unknown } | { error: string }> {
   let runId: string;
   try {
     const created = await parallelFetch(apiKey, PARALLEL_API, {
       method: "POST",
       body: JSON.stringify({
         processor,
-        input: { company_name: input.name, company_website: input.domain },
-        task_spec: { input_schema: INPUT_SCHEMA, output_schema: OUTPUT_SCHEMA },
+        input: payload,
+        task_spec: { input_schema: INPUT_SCHEMA, output_schema: outputSchema },
       }),
     });
     const id = created.run_id;
@@ -270,9 +345,7 @@ export async function researchCompany(input: {
         output && typeof output === "object" && "content" in output
           ? (output as { content?: unknown }).content
           : output;
-      const profile = parseParallelProfile(content);
-      if (!profile) return { error: "Parallel returned no company profile" };
-      return { profile };
+      return { content };
     } catch (err) {
       if (err instanceof ParallelStillActive) {
         await sleep(2_000);
