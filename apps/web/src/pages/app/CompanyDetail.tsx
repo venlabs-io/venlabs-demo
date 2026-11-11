@@ -251,6 +251,14 @@ export default function CompanyDetail() {
     setScoreFit(loadedScreen.fitScore != null ? String(loadedScreen.fitScore) : "");
   }, [loadedScreen?.recommendation, loadedScreen?.fitScore, companyQ.data && !Array.isArray(companyQ.data) ? companyQ.data.id : null]);
 
+  const timeline = timelineItems(activityQ.data?.items ?? []);
+  const runningAgents = pendingAgentNames(activityQ.data?.items ?? []);
+  const freshTimelineIds = useFreshIds(
+    id ?? "",
+    timeline.map((a) => a.id),
+    activityQ.isFetched,
+  );
+
   if (companyQ.isError) {
     return (
       <div className="animate-fade-up rounded-xl border border-red-500/20 bg-red-500/[0.06] p-6 text-sm text-red-700">
@@ -278,7 +286,6 @@ export default function CompanyDetail() {
   const fieldEntries = Object.entries(c.fields ?? {}).filter(([, v]) => v !== null && v !== undefined);
   const screen = parseScreenTag(c.tags);
   const enrichBlocked = enrichOutcome(activityQ.data?.items ?? []) === "failed";
-  const runningAgents = pendingAgentNames(activityQ.data?.items ?? []);
   const userTags = stripScreenTags(c.tags ?? []);
   const shownNotes = visibleNotes(notesQ.data ?? [], activityQ.data?.items ?? []);
   const savedThesis = (activityQ.data?.items ?? []).find(
@@ -321,7 +328,10 @@ export default function CompanyDetail() {
       </div>
 
       {runningAgents.length > 0 && (
-        <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-paper-900/[0.08] bg-paper-100 px-3.5 py-2.5 text-[13px] text-paper-700">
+        <div
+          key={runningAgents.join("|")}
+          className="animate-status-in mb-4 flex items-center gap-2.5 rounded-xl border border-paper-900/[0.08] bg-paper-100 px-3.5 py-2.5 text-[13px] text-paper-700"
+        >
           <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
           <span>
             {runningAgents.length === 1
@@ -625,11 +635,17 @@ export default function CompanyDetail() {
 
           <Panel title="Timeline">
             <ul className="relative space-y-4 border-l border-paper-900/[0.11] pl-5">
-              {timelineItems(activityQ.data?.items ?? []).map((a) => (
-                <li key={a.id} className="relative">
+              {timeline.map((a) => (
+                <li
+                  key={a.id}
+                  className={cx(
+                    "relative -ml-1 rounded-md px-1 transition-[background-color] duration-300",
+                    freshTimelineIds.has(a.id) && "animate-timeline-in",
+                  )}
+                >
                   <span
                     className={cx(
-                      "absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white",
+                      "absolute -left-[22px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white transition-colors duration-300",
                       a.type === "agent_run.queued" || a.type === "agent_run.running"
                         ? "animate-pulse bg-emerald-500"
                         : a.actor === "ai"
@@ -645,10 +661,21 @@ export default function CompanyDetail() {
                       : <IconUser width={13} height={13} className="mt-0.5 shrink-0 text-brand-700" />}
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <ActivityTypeBadge type={a.type} />
+                        <span key={a.type} className={freshTimelineIds.has(a.id) ? "animate-status-in" : undefined}>
+                          <ActivityTypeBadge type={a.type} />
+                        </span>
                         <span className="text-[11px] text-paper-500">{timeAgo(a.createdAt)}</span>
                       </div>
-                      <p className={cx("mt-0.5 text-paper-900", (a.type === "agent_run.queued" || a.type === "agent_run.running") && "text-paper-700")}>{a.summary}</p>
+                      <p
+                        key={a.summary}
+                        className={cx(
+                          "mt-0.5 text-paper-900",
+                          (a.type === "agent_run.queued" || a.type === "agent_run.running") && "text-paper-700",
+                          freshTimelineIds.has(a.id) && "animate-status-in",
+                        )}
+                      >
+                        {a.summary}
+                      </p>
                       {a.type === "thesis.generated" && typeof a.data?.memo === "string" && a.data.memo.trim() ? (
                         <button
                           type="button"
@@ -670,7 +697,7 @@ export default function CompanyDetail() {
                   </div>
                 </li>
               ))}
-              {!timelineItems(activityQ.data?.items ?? []).length && <li className="text-sm text-paper-500">No activity.</li>}
+              {!timeline.length && <li className="text-sm text-paper-500">No activity.</li>}
             </ul>
           </Panel>
         </div>
@@ -1294,6 +1321,37 @@ function uniqueNotes(items: Note[]): Note[] {
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * IDs that appeared after the first successful fetch for this scope.
+ * First paint stays still; later SSE inserts get enter animations.
+ */
+function useFreshIds(scope: string, ids: string[], ready: boolean): Set<string> {
+  const knownRef = useRef<Set<string>>(new Set());
+  const primedScope = useRef<string | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    if (!ready) return;
+    if (primedScope.current !== scope) {
+      primedScope.current = scope;
+      knownRef.current = new Set(ids);
+      setFresh(new Set());
+      return;
+    }
+    const next = new Set<string>();
+    for (const id of ids) {
+      if (!knownRef.current.has(id)) next.add(id);
+      knownRef.current.add(id);
+    }
+    if (next.size === 0) return;
+    setFresh(next);
+    const t = window.setTimeout(() => setFresh(new Set()), 700);
+    return () => window.clearTimeout(t);
+  }, [scope, ready, ids.join("|")]);
+
+  return fresh;
 }
 
 function isCompanyEnricherActivity(a: Activity): boolean {

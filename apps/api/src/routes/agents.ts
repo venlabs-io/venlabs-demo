@@ -21,6 +21,10 @@ const routes: FastifyPluginAsync = async (app) => {
         agentId: uuid.optional(),
         companyId: uuid.optional(),
         status: z.enum(["queued", "running", "completed", "failed"]).optional(),
+        active: z
+          .union([z.boolean(), z.enum(["1", "true", "0", "false"])])
+          .optional()
+          .transform((v) => v === true || v === "1" || v === "true"),
         limit: z.coerce.number().int().min(1).max(200).default(50),
         offset: z.coerce.number().int().min(0).default(0),
       })

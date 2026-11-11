@@ -337,20 +337,23 @@ function SourceLink({ fact }: { fact: FinancialFact }) {
   );
 }
 
-/** Monochrome line chart — ink on paper, no fill frills. */
+/** Monochrome line chart — ink on paper; hover a point to read period + value. */
 function LineChart({
   values,
   labels,
+  displayValues,
   height = 56,
 }: {
   values: number[];
   labels: string[];
+  displayValues: string[];
   height?: number;
 }) {
+  const [hover, setHover] = useState<number | null>(null);
   const w = 280;
   const h = height;
-  const padX = 2;
-  const padY = 4;
+  const padX = 6;
+  const padY = 6;
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
@@ -360,21 +363,87 @@ function LineChart({
     return [x, y] as const;
   });
   const line = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  // baseline grid
   const midY = padY + (h - padY * 2) / 2;
+  const active = hover != null ? hover : pts.length - 1;
+  const tipX = pts[active]?.[0] ?? w / 2;
+  const tipLeft = Math.min(Math.max((tipX / w) * 100, 14), 86);
+
+  function indexFromClientX(svg: SVGSVGElement, clientX: number) {
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const x = ((clientX - rect.left) / rect.width) * w;
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = Math.abs(pts[i]![0] - x);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    return best;
+  }
 
   return (
-    <div className="min-w-0">
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-14 w-full text-paper-900" aria-hidden>
+    <div className="relative min-w-0">
+      <div
+        className={cx(
+          "pointer-events-none absolute -top-0.5 z-10 -translate-x-1/2 rounded border border-paper-900/15 bg-white px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-paper-900 shadow-sm transition-opacity",
+          hover != null ? "opacity-100" : "opacity-0",
+        )}
+        style={{ left: `${tipLeft}%` }}
+        aria-hidden={hover == null}
+      >
+        <span className="text-paper-500">{labels[active] || "—"}</span>
+        <span className="mx-1 text-paper-300">·</span>
+        <span className="font-semibold">{displayValues[active]}</span>
+      </div>
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        className="h-14 w-full cursor-crosshair text-paper-900"
+        role="img"
+        aria-label={labels
+          .map((lab, i) => `${lab}: ${displayValues[i]}`)
+          .join("; ")}
+        onMouseMove={(e) => setHover(indexFromClientX(e.currentTarget, e.clientX))}
+        onMouseLeave={() => setHover(null)}
+      >
         <line x1={padX} y1={midY} x2={w - padX} y2={midY} stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
         <path d={line} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
-        {pts.map(([x, y], i) => (
-          <circle key={i} cx={x} cy={y} r={i === pts.length - 1 ? 2.25 : 1.25} fill="currentColor" />
-        ))}
+        {hover != null && pts[hover] && (
+          <line
+            x1={pts[hover][0]}
+            y1={padY}
+            x2={pts[hover][0]}
+            y2={h - padY}
+            stroke="currentColor"
+            strokeOpacity="0.18"
+            strokeWidth="1"
+          />
+        )}
+        {pts.map(([x, y], i) => {
+          const on = hover === i || (hover == null && i === pts.length - 1);
+          return (
+            <g key={i}>
+              {/* Generous hit target so hover isn't pixel-perfect */}
+              <circle cx={x} cy={y} r={10} fill="transparent" />
+              <circle
+                cx={x}
+                cy={y}
+                r={on ? 3 : i === pts.length - 1 ? 2.25 : 1.25}
+                fill="currentColor"
+                className={on && hover != null ? "opacity-100" : undefined}
+              />
+            </g>
+          );
+        })}
       </svg>
       <div className="flex justify-between gap-1 font-mono text-[9px] tabular-nums text-paper-500">
         {labels.map((lab, i) => (
-          <span key={`${lab}-${i}`} className="min-w-0 flex-1 truncate text-center">
+          <span
+            key={`${lab}-${i}`}
+            className={cx("min-w-0 flex-1 truncate text-center", hover === i && "font-semibold text-paper-800")}
+          >
             {lab}
           </span>
         ))}
@@ -394,7 +463,7 @@ function SeriesPanel({ series }: { series: FactSeries }) {
 
   return (
     <div className="min-w-0">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
         <p className="truncate text-[12px] text-paper-600">{series.label}</p>
         <p className="num shrink-0 text-[13px] font-semibold text-paper-900">
           {formatFactValue(latest)}
@@ -406,7 +475,11 @@ function SeriesPanel({ series }: { series: FactSeries }) {
           )}
         </p>
       </div>
-      <LineChart values={nums} labels={series.points.map((p) => periodLabel(p) || "—")} />
+      <LineChart
+        values={nums}
+        labels={series.points.map((p) => periodLabel(p) || "—")}
+        displayValues={series.points.map((p) => formatFactValue(p))}
+      />
     </div>
   );
 }

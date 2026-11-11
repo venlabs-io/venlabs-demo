@@ -24,6 +24,35 @@ import {
   Avatar, Badge, Button, EmptyState, ErrorState, PageHeader, SegmentedControl, Skeleton, cx, money, timeAgo,
 } from "../../components/ui";
 import { IconFlame, IconPlus, IconSearch } from "../../components/icons";
+
+interface ActiveAgentRun {
+  id: string;
+  agentName?: string;
+  companyId: string | null;
+  status: string;
+}
+
+/** Short live labels for pipeline cards — keep the board readable. */
+function liveAgentLabel(name: string): string {
+  if (name === "Website Enricher") return "Enriching";
+  if (name === "Financials Enricher") return "Financials";
+  if (name === "Thesis Screener") return "Screening";
+  if (/Checklist/i.test(name)) return "Checklist";
+  return name.replace(/\s+Enricher$/i, "").trim() || name;
+}
+
+function runsByCompany(runs: ActiveAgentRun[]): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const run of runs) {
+    if (!run.companyId) continue;
+    const label = liveAgentLabel(run.agentName ?? "Agent");
+    const list = map.get(run.companyId) ?? [];
+    if (!list.includes(label)) list.push(label);
+    map.set(run.companyId, list);
+  }
+  return map;
+}
+
 interface Participant {
   id: string;
   name: string;
@@ -181,7 +210,7 @@ function SourceTag({ source }: { source: string }) {
   );
 }
 
-function CardBody({ deal }: { deal: Deal }) {
+function CardBody({ deal, liveAgents }: { deal: Deal; liveAgents?: string[] }) {
   const votes = deal.upvoters?.length ?? 0;
   const subtitle = deal.company.domain ?? deal.company.sector ?? null;
   const round = deal.roundLabel || deal.roundStage;
@@ -194,6 +223,7 @@ function CardBody({ deal }: { deal: Deal }) {
   ]
     .filter(Boolean)
     .join(" · ");
+  const live = liveAgents?.length ? liveAgents : null;
   return (
     <>
       <div className="flex items-start gap-2.5">
@@ -212,23 +242,39 @@ function CardBody({ deal }: { deal: Deal }) {
           {ask && <span className="num shrink-0 text-[13px] font-bold tracking-tight text-paper-900">{ask}</span>}
         </div>
       )}
+      {live && (
+        <div
+          key={live.join("|")}
+          className="animate-status-in mt-2 flex items-center gap-1.5 pl-[42px] text-[11px] leading-4 text-emerald-800"
+          title={live.map((l) => `${l} is running`).join(" · ")}
+        >
+          <span className="relative flex h-1.5 w-1.5 shrink-0">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          </span>
+          <span className="truncate font-medium">{live.join(" · ")}…</span>
+        </div>
+      )}
     </>
   );
 }
 
 function BoardCard({
   deal,
+  liveAgents,
   interactive,
   onOpen,
   onDelete,
 }: {
   deal: Deal;
+  liveAgents?: string[];
   interactive?: boolean;
   onOpen: () => void;
   onDelete: () => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id });
   const { setNodeRef: setDropRef, isOver } = useDroppable({ id: deal.id, disabled: isDragging });
+  const live = Boolean(liveAgents?.length);
   return (
     <div
       ref={(node) => {
@@ -242,11 +288,18 @@ function BoardCard({
       onClick={onOpen}
       onKeyDown={(e) => e.key === "Enter" && onOpen()}
       className={cx(
-        "group relative cursor-pointer touch-none select-none rounded-xl bg-white p-3 shadow-[0_1px_2px_rgba(23,22,19,0.05)] outline-none transition-shadow duration-150 focus-visible:ring-2 focus-visible:ring-brand-500/40",
+        "group relative cursor-pointer touch-none select-none rounded-xl bg-white p-3 shadow-[0_1px_2px_rgba(23,22,19,0.05)] outline-none transition-all duration-300 focus-visible:ring-2 focus-visible:ring-brand-500/40",
         interactive !== false && !isDragging && "hover:-translate-y-px hover:shadow-[0_10px_24px_-10px_rgba(23,22,19,0.22)]",
         isDragging ? "invisible" : "opacity-100",
+        live && "ring-1 ring-emerald-500/30 shadow-[0_0_0_1px_rgba(16,185,129,0.06),0_8px_20px_-12px_rgba(16,185,129,0.35)]",
       )}
     >
+      {live && (
+        <span
+          aria-hidden
+          className="absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-emerald-500/70 to-transparent"
+        />
+      )}
       {isOver && (
         <span aria-hidden className="absolute inset-x-1 -top-[4px] h-[2px] rounded-full bg-brand-500" />
       )}
@@ -263,7 +316,7 @@ function BoardCard({
       >
         Delete
       </button>
-      <CardBody deal={deal} />
+      <CardBody deal={deal} liveAgents={liveAgents} />
     </div>
   );
 }
@@ -271,11 +324,13 @@ function BoardCard({
 function Column({
   stage,
   deals,
+  liveCount,
   active,
   children,
 }: {
   stage: Stage;
   deals: Deal[];
+  liveCount?: number;
   active?: boolean;
   children?: React.ReactNode;
 }) {
@@ -301,6 +356,12 @@ function Column({
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: stage.color }} />
           <span className="truncate text-[11px] font-bold uppercase tracking-[0.08em] text-paper-700">{stage.name}</span>
           <span className="num shrink-0 text-[11px] font-semibold text-paper-400">{deals.length}</span>
+          {liveCount != null && liveCount > 0 && (
+            <span className="animate-status-in inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-50 px-1.5 py-px text-[10px] font-semibold text-emerald-800">
+              <span className="h-1 w-1 animate-pulse rounded-full bg-emerald-500" />
+              {liveCount} live
+            </span>
+          )}
         </span>
         {total > 0 && (
           <span className="num shrink-0 text-[11.5px] font-semibold tabular-nums text-paper-500">{money(total)}</span>
@@ -376,6 +437,17 @@ export default function Pipeline() {
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
+
+  const activeRunsQ = useQuery({
+    queryKey: ["agent-runs-active"],
+    queryFn: () => api.get<{ items: ActiveAgentRun[] }>("/agents/runs?active=1&limit=100"),
+    refetchInterval: (q) => ((q.state.data?.items.length ?? 0) > 0 ? 4_000 : 20_000),
+    staleTime: 2_000,
+  });
+  const liveByCompany = useMemo(
+    () => runsByCompany(activeRunsQ.data?.items ?? []),
+    [activeRunsQ.data?.items],
+  );
 
   const stageIds = useMemo(() => new Set((pipeline?.stages ?? []).map((s) => s.id)), [pipeline]);
 
@@ -606,7 +678,11 @@ export default function Pipeline() {
         title="Pipeline"
         subtitle={
           pipeline
-            ? `${pipeline.name} · ${(dealsQ.data?.items.length ?? 0)} active deals`
+            ? `${pipeline.name} · ${(dealsQ.data?.items.length ?? 0)} active deals${
+                liveByCompany.size
+                  ? ` · ${liveByCompany.size} running`
+                  : ""
+              }`
             : undefined
         }
         actions={
@@ -721,24 +797,30 @@ export default function Pipeline() {
         >
           <div ref={listRef} className="relative min-h-0 min-w-0 flex-1 overflow-auto">
             <div className="flex min-h-full w-max min-w-full items-stretch gap-4 pb-2">
-                {pipeline?.stages.map((stage) => (
+                {pipeline?.stages.map((stage) => {
+                  const stageDeals = byStage.get(stage.id) ?? [];
+                  const liveCount = stageDeals.filter((d) => liveByCompany.has(d.companyId)).length;
+                  return (
                   <Column
                     key={stage.id}
                     stage={stage}
-                    deals={byStage.get(stage.id) ?? []}
+                    deals={stageDeals}
+                    liveCount={liveCount}
                     active={overStageId === stage.id}
                   >
-                    {(byStage.get(stage.id) ?? []).map((deal) => (
+                    {stageDeals.map((deal) => (
                       <BoardCard
                         key={deal.id}
                         deal={deal}
+                        liveAgents={liveByCompany.get(deal.companyId)}
                         interactive={!activeDeal}
                         onOpen={() => openRecord(deal.companyId)}
                         onDelete={() => askDelete(deal)}
                       />
                     ))}
                   </Column>
-                ))}
+                  );
+                })}
             </div>
           </div>
           {/* Portal to body: ancestors of the board (e.g. animate-fade-up) keep a
@@ -747,8 +829,13 @@ export default function Pipeline() {
           {createPortal(
             <DragOverlay dropAnimation={null}>
               {activeDeal && (
-                <div className="w-[268px] cursor-grabbing rounded-xl bg-white p-3 shadow-[0_12px_32px_-10px_rgba(23,22,19,0.3)] ring-1 ring-paper-900/[0.08]">
-                  <CardBody deal={activeDeal} />
+                <div
+                  className={cx(
+                    "w-[268px] cursor-grabbing rounded-xl bg-white p-3 shadow-[0_12px_32px_-10px_rgba(23,22,19,0.3)] ring-1 ring-paper-900/[0.08]",
+                    liveByCompany.has(activeDeal.companyId) && "ring-emerald-500/30",
+                  )}
+                >
+                  <CardBody deal={activeDeal} liveAgents={liveByCompany.get(activeDeal.companyId)} />
                 </div>
               )}
             </DragOverlay>,
@@ -844,11 +931,15 @@ export default function Pipeline() {
               )}
               {tableDeals.map((deal) => {
                 const stage = pipeline?.stages.find((s) => s.id === deal.stageId);
+                const live = liveByCompany.get(deal.companyId);
                 return (
                   <tr
                     key={deal.id}
                     onClick={() => openRecord(deal.companyId)}
-                    className="cursor-pointer transition-colors hover:bg-paper-900/[0.025]"
+                    className={cx(
+                      "cursor-pointer transition-colors hover:bg-paper-900/[0.025]",
+                      live && "bg-emerald-50/40",
+                    )}
                   >
                     <td className="max-w-[280px] px-3 py-3">
                       <div className="flex items-center gap-3">
@@ -857,7 +948,17 @@ export default function Pipeline() {
                           <p className="truncate text-sm font-semibold leading-5 text-paper-900">
                             {deal.company.name}
                           </p>
-                          {deal.company.domain && <p className="truncate text-xs font-medium leading-4 text-paper-400">{deal.company.domain}</p>}
+                          {live ? (
+                            <p
+                              key={live.join("|")}
+                              className="animate-status-in mt-0.5 flex items-center gap-1.5 truncate text-[11px] font-medium leading-4 text-emerald-800"
+                            >
+                              <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+                              {live.join(" · ")}…
+                            </p>
+                          ) : deal.company.domain ? (
+                            <p className="truncate text-xs font-medium leading-4 text-paper-400">{deal.company.domain}</p>
+                          ) : null}
                         </div>
                       </div>
                     </td>

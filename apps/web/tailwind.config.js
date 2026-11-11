@@ -126,9 +126,27 @@ export default {
           "60%": { transform: "translateX(-2px)" },
           "80%": { transform: "translateX(2px)" },
         },
-        "slide-in-right": {
-          "0%": { opacity: "0", transform: "translateX(32px)" },
-          "100%": { opacity: "1", transform: "translateX(0)" },
+        /** Live SSE inserts — soft drop-in, no bounce. */
+        "timeline-in": {
+          "0%": {
+            opacity: "0",
+            transform: "translateY(-8px)",
+            backgroundColor: "rgb(var(--paper-100, 245 243 238) / 0.95)",
+          },
+          "70%": {
+            opacity: "1",
+            transform: "translateY(0)",
+            backgroundColor: "rgb(var(--paper-100, 245 243 238) / 0.35)",
+          },
+          "100%": {
+            opacity: "1",
+            transform: "translateY(0)",
+            backgroundColor: "transparent",
+          },
+        },
+        "status-in": {
+          "0%": { opacity: "0", transform: "translateY(-4px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
         },
       },
       animation: {
@@ -138,6 +156,8 @@ export default {
         pop: "pop .22s cubic-bezier(.21,.61,.35,1) both",
         shake: "shake .35s ease-in-out both",
         "slide-in-right": "slide-in-right .28s cubic-bezier(.21,.61,.35,1) both",
+        "timeline-in": "timeline-in .5s cubic-bezier(.21,.61,.35,1) both",
+        "status-in": "status-in .35s cubic-bezier(.21,.61,.35,1) both",
       },
     },
   },

@@ -505,12 +505,21 @@ export async function queueAgentRun(
 export async function listRuns(
   ctx: CoreContext,
   session: Session,
-  filter: { agentId?: string; companyId?: string; status?: string; limit?: number; offset?: number },
+  filter: {
+    agentId?: string;
+    companyId?: string;
+    status?: string;
+    /** queued + running — for live pipeline / board indicators */
+    active?: boolean;
+    limit?: number;
+    offset?: number;
+  },
 ): Promise<{ items: AgentRunDto[]; total: number }> {
   const conds = [eq(agentRuns.workspaceId, session.workspaceId)];
   if (filter.agentId) conds.push(eq(agentRuns.agentId, filter.agentId));
   if (filter.companyId) conds.push(eq(agentRuns.companyId, filter.companyId));
-  if (filter.status) conds.push(eq(agentRuns.status, filter.status as never));
+  if (filter.active) conds.push(inArray(agentRuns.status, ["queued", "running"]));
+  else if (filter.status) conds.push(eq(agentRuns.status, filter.status as never));
   const where = and(...conds);
 
   const rows = await ctx.db

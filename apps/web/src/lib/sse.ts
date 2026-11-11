@@ -78,12 +78,19 @@ function dispatchActivity(client: QueryClient, data: { entityType: string; type:
       ["spaces"],
       ["tasks"],
       ["automations-overview"],
+      ["agent-runs-active"],
       ["company"],
       ["companies"],
       ["contacts"],
       ["deals"],
     ],
-    workflow_run: [["activity"], ["automations-overview"], ["company"], ["companies"]],
+    workflow_run: [
+      ["activity"],
+      ["automations-overview"],
+      ["agent-runs-active"],
+      ["company"],
+      ["companies"],
+    ],
     space: [["spaces"], ["tasks"]],
     task: [["tasks"], ["spaces"]],
   };
@@ -97,6 +104,7 @@ function dispatchActivity(client: QueryClient, data: { entityType: string; type:
   }
   if (data.type?.startsWith("agent_run") || data.type?.startsWith("workflow")) {
     void client.invalidateQueries({ queryKey: ["automations-overview"] });
+    void client.invalidateQueries({ queryKey: ["agent-runs-active"] });
     void client.invalidateQueries({ queryKey: ["activity"] });
     void client.invalidateQueries({ queryKey: ["notes"] });
     void client.invalidateQueries({ queryKey: ["spaces"] });
