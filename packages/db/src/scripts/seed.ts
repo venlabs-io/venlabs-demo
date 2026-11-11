@@ -488,6 +488,13 @@ async function main() {
         isSystem: true, createdByUserId: gp.id,
       },
       {
+        workspaceId: wsId, name: "Market Context", kind: "custom",
+        description: "Runs when Financials Enricher is sparse. Stage heuristics, sector bands, and named comps — labeled inferred/comp, never written into Ask/ARR/burn fields.",
+        instructions: "Research market and stage context via Parallel. Produce comps and labeled inferences only. Never invent this company's private books or overwrite diligence headline metrics.",
+        config: {},
+        isSystem: true, createdByUserId: gp.id,
+      },
+      {
         workspaceId: wsId, name: "Diligence Checklist Builder", kind: "diligence_checklist",
         description: "Provisions the standard Harbor diligence checklist into a deal space.",
         config: {

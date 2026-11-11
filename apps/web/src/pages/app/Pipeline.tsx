@@ -36,6 +36,7 @@ interface ActiveAgentRun {
 function liveAgentLabel(name: string): string {
   if (name === "Website Enricher") return "Enriching";
   if (name === "Financials Enricher") return "Financials";
+  if (name === "Market Context") return "Comps";
   if (name === "Thesis Screener") return "Screening";
   if (/Checklist/i.test(name)) return "Checklist";
   return name.replace(/\s+Enricher$/i, "").trim() || name;

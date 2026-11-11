@@ -49,6 +49,33 @@ export interface ParallelFinancialsResearch {
   researchedAt: string;
 }
 
+/** Market Context agent — comps / stage heuristics. Never company-reported books. */
+export interface MarketContextInference {
+  label: string;
+  value: string;
+  basis: string;
+  kind: "inferred" | "comp_band" | "calculated";
+}
+
+export interface MarketContextComp {
+  name: string;
+  stage: string;
+  raise: string;
+  valuation: string;
+  note: string;
+  url: string;
+}
+
+export interface MarketContextResearch {
+  summary: string;
+  stageGuess: { label: string; rationale: string; confidence: "low" | "medium" | "high" } | null;
+  inferences: MarketContextInference[];
+  comps: MarketContextComp[];
+  ranges: Array<{ metric: string; band: string; basis: string }>;
+  processor: string;
+  researchedAt: string;
+}
+
 /** Core (~10 fields): company metadata only. Money deep-dive is a separate agent. */
 const PROFILE_OUTPUT_SCHEMA = {
   type: "json",
@@ -424,6 +451,197 @@ export async function researchCompanyFinancials(
   const research = parseParallelFinancialsDeep(result.content, processor);
   if (!research) return { error: "Parallel financials response was unreadable" };
   return { research, basis: result.basis ?? null };
+}
+
+const MARKET_CONTEXT_OUTPUT_SCHEMA = {
+  type: "json",
+  json_schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["summary", "stage_guess", "inferences", "comps", "ranges"],
+    properties: {
+      summary: {
+        type: "string",
+        description:
+          "2-3 sentences of market/stage context for diligence. Never invent this company's private metrics.",
+      },
+      stage_guess: {
+        type: ["object", "null"],
+        additionalProperties: false,
+        required: ["label", "rationale", "confidence"],
+        properties: {
+          label: {
+            type: "string",
+            description: "e.g. Pre-seed / seed, convertible note, Series A.",
+          },
+          rationale: { type: "string", description: "Why this stage guess, citing public signals." },
+          confidence: { type: "string", enum: ["low", "medium", "high"] },
+        },
+      },
+      inferences: {
+        type: "array",
+        description:
+          "Labeled inferences or sector bands — each must say it is not this company's reported figure.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["label", "value", "basis", "kind"],
+          properties: {
+            label: { type: "string" },
+            value: { type: "string" },
+            basis: { type: "string", description: "Why this is reasonable (stage, sector, public comps)." },
+            kind: { type: "string", enum: ["inferred", "comp_band", "calculated"] },
+          },
+        },
+      },
+      comps: {
+        type: "array",
+        description: "3-6 named peer / comparable companies with public raise or stage context.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["name", "stage", "raise", "valuation", "note", "url"],
+          properties: {
+            name: { type: "string" },
+            stage: { type: "string" },
+            raise: { type: "string", description: "Public raise size or empty." },
+            valuation: { type: "string", description: "Public valuation or empty." },
+            note: { type: "string" },
+            url: { type: "string" },
+          },
+        },
+      },
+      ranges: {
+        type: "array",
+        description: "Sector/stage bands for ask, valuation, ARR when useful.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["metric", "band", "basis"],
+          properties: {
+            metric: { type: "string", description: "Ask, Valuation, ARR, etc." },
+            band: { type: "string", description: "e.g. $1–3M seed ask (sector typical)." },
+            basis: { type: "string" },
+          },
+        },
+      },
+    },
+  },
+};
+
+/** Market Context agent — core processor, comps + stage heuristics (not company books). */
+export async function researchCompanyMarketContext(
+  input: { name: string; domain: string; sector?: string | null },
+): Promise<{ research: MarketContextResearch } | { error: string }> {
+  const apiKey = parallelApiKey();
+  if (!apiKey) return { error: "PARALLEL_API_KEY is not set" };
+  const processor =
+    process.env.PARALLEL_MARKET_CONTEXT_PROCESSOR?.trim() ||
+    process.env.PARALLEL_PROCESSOR?.trim() ||
+    "core";
+  // Fold sector into the name so Parallel still sees it with the fixed input schema.
+  const companyName = input.sector?.trim()
+    ? `${input.name} (${input.sector.trim()} sector)`
+    : input.name;
+  const result = await runParallelTask(
+    apiKey,
+    processor,
+    { company_name: companyName, company_website: input.domain },
+    MARKET_CONTEXT_OUTPUT_SCHEMA,
+    4 * 60_000,
+  );
+  if ("error" in result) return { error: result.error };
+  const research = parseMarketContext(result.content, processor);
+  if (!research) return { error: "Parallel market context response was unreadable" };
+  return { research };
+}
+
+export function parseMarketContext(content: unknown, processor: string): MarketContextResearch | null {
+  const row = unwrapJsonObject(content);
+  if (!row) return null;
+  const summary = typeof row.summary === "string" ? row.summary.trim() : "";
+  const stageRaw = row.stage_guess && typeof row.stage_guess === "object" ? (row.stage_guess as Record<string, unknown>) : null;
+  const confRaw = typeof stageRaw?.confidence === "string" ? stageRaw.confidence.toLowerCase() : "";
+  const confidence =
+    confRaw === "high" || confRaw === "medium" || confRaw === "low" ? (confRaw as "low" | "medium" | "high") : "low";
+  const stageGuess =
+    stageRaw && typeof stageRaw.label === "string" && stageRaw.label.trim()
+      ? {
+          label: String(stageRaw.label).trim().slice(0, 80),
+          rationale: typeof stageRaw.rationale === "string" ? stageRaw.rationale.trim().slice(0, 400) : "",
+          confidence,
+        }
+      : null;
+
+  const inferences: MarketContextInference[] = [];
+  if (Array.isArray(row.inferences)) {
+    for (const item of row.inferences) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const label = typeof o.label === "string" ? o.label.trim() : "";
+      const value = typeof o.value === "string" ? o.value.trim() : "";
+      if (!label || !value) continue;
+      const kindRaw = typeof o.kind === "string" ? o.kind : "inferred";
+      const kind =
+        kindRaw === "comp_band" || kindRaw === "calculated" || kindRaw === "inferred"
+          ? kindRaw
+          : "inferred";
+      inferences.push({
+        label: label.slice(0, 80),
+        value: value.slice(0, 160),
+        basis: typeof o.basis === "string" ? o.basis.trim().slice(0, 300) : "",
+        kind,
+      });
+      if (inferences.length >= 8) break;
+    }
+  }
+
+  const comps: MarketContextComp[] = [];
+  if (Array.isArray(row.comps)) {
+    for (const item of row.comps) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const name = typeof o.name === "string" ? o.name.trim() : "";
+      if (!name) continue;
+      comps.push({
+        name: name.slice(0, 80),
+        stage: typeof o.stage === "string" ? o.stage.trim().slice(0, 60) : "",
+        raise: typeof o.raise === "string" ? o.raise.trim().slice(0, 60) : "",
+        valuation: typeof o.valuation === "string" ? o.valuation.trim().slice(0, 60) : "",
+        note: typeof o.note === "string" ? o.note.trim().slice(0, 240) : "",
+        url: typeof o.url === "string" ? o.url.trim().slice(0, 500) : "",
+      });
+      if (comps.length >= 6) break;
+    }
+  }
+
+  const ranges: MarketContextResearch["ranges"] = [];
+  if (Array.isArray(row.ranges)) {
+    for (const item of row.ranges) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const metric = typeof o.metric === "string" ? o.metric.trim() : "";
+      const band = typeof o.band === "string" ? o.band.trim() : "";
+      if (!metric || !band) continue;
+      ranges.push({
+        metric: metric.slice(0, 40),
+        band: band.slice(0, 120),
+        basis: typeof o.basis === "string" ? o.basis.trim().slice(0, 240) : "",
+      });
+      if (ranges.length >= 6) break;
+    }
+  }
+
+  if (!summary && !stageGuess && !inferences.length && !comps.length && !ranges.length) return null;
+  return {
+    summary: summary.slice(0, 800),
+    stageGuess,
+    inferences,
+    comps,
+    ranges,
+    processor,
+    researchedAt: new Date().toISOString(),
+  };
 }
 
 /** @deprecated use researchCompanyProfile — kept for any stray imports */

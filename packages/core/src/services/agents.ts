@@ -112,6 +112,16 @@ export async function ensureSystemAgents(ctx: CoreContext, workspaceId: string):
       isSystem: true,
     },
     {
+      name: "Market Context",
+      kind: "custom" as const,
+      description:
+        "Runs when Financials Enricher is sparse. Stage heuristics, sector bands, and named comps — labeled inferred/comp, never written into Ask/ARR/burn fields.",
+      instructions:
+        "Research market and stage context via Parallel. Produce comps and labeled inferences only. Never invent this company's private books or overwrite diligence headline metrics.",
+      config: {},
+      isSystem: true,
+    },
+    {
       name: "Diligence Checklist Builder",
       kind: "diligence_checklist" as const,
       description:
@@ -140,7 +150,7 @@ export async function ensureSystemAgents(ctx: CoreContext, workspaceId: string):
     },
   ];
 
-  for (const name of ["Website Enricher", "Financials Enricher"] as const) {
+  for (const name of ["Website Enricher", "Financials Enricher", "Market Context"] as const) {
     const copy = wanted.find((w) => w.name === name);
     if (copy && have.has(copy.name)) {
       await ctx.db
@@ -258,6 +268,19 @@ export const DEFAULT_WORKFLOW_SPECS: Array<{
     actions: [
       { type: "run_agent", config: { agentName: "Diligence Checklist Builder" } },
     ],
+    isEnabled: true,
+  },
+  {
+    name: "Market context when financials are sparse",
+    description:
+      "After Financials Enricher finishes with thin public books (typical for early startups), run Market Context for comps and stage bands — never invent company-reported metrics.",
+    triggerEvent: "agent_run.completed",
+    conditions: [
+      { field: "agent.name", op: "eq", value: "Financials Enricher" },
+      { field: "output.sparse", op: "eq", value: true },
+      { field: "company.domain", op: "exists" },
+    ],
+    actions: [{ type: "run_agent", config: { agentName: "Market Context" } }],
     isEnabled: true,
   },
 ];

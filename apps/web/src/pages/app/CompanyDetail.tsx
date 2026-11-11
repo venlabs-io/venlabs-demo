@@ -1359,9 +1359,11 @@ function isCompanyEnricherActivity(a: Activity): boolean {
   return (
     name === "Website Enricher" ||
     name === "Financials Enricher" ||
+    name === "Market Context" ||
     name === "Thesis Screener" ||
     a.summary.startsWith("Website Enricher") ||
     a.summary.startsWith("Financials Enricher") ||
+    a.summary.startsWith("Market Context") ||
     a.summary.startsWith("Thesis Screener")
   );
 }

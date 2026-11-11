@@ -39,11 +39,22 @@ interface FinancialFact {
   sources?: Array<{ url: string; excerpt?: string }>;
 }
 
+export interface MarketContext {
+  summary?: string;
+  stageGuess?: { label: string; rationale: string; confidence: string } | null;
+  inferences?: Array<{ label: string; value: string; basis: string; kind: string }>;
+  comps?: Array<{ name: string; stage: string; raise: string; valuation: string; note: string; url: string }>;
+  ranges?: Array<{ metric: string; band: string; basis: string }>;
+  processor?: string;
+  researchedAt?: string;
+}
+
 export interface FinancialsSnapshot {
   summary?: string;
   facts?: FinancialFact[];
   processor?: string;
   researchedAt?: string;
+  marketContext?: MarketContext | null;
 }
 
 interface Props {
@@ -560,6 +571,7 @@ export default function FinancialsCard({
   });
 
   const facts = Array.isArray(snapshot?.facts) ? snapshot!.facts! : [];
+  const market = snapshot?.marketContext ?? null;
   const { series, singles } = useMemo(() => buildSeries(facts), [facts]);
   const groups = useMemo(() => groupSingles(singles), [singles]);
   const previewSeries = series.slice(0, 2);
@@ -567,9 +579,20 @@ export default function FinancialsCard({
   const filled = METRICS.filter((m) => values[m.key] != null);
   const missing = METRICS.filter((m) => values[m.key] == null).map((m) => m.label);
   const state = financialsState(activity);
-  const pending = state === "pending" || run.isPending;
+  const marketPending = activity.some((a) => {
+    if (a.type !== "agent_run.queued" && a.type !== "agent_run.running") return false;
+    const name = typeof a.data?.agentName === "string" ? a.data.agentName : "";
+    return name === "Market Context" || a.summary.startsWith("Market Context");
+  });
+  const pending = state === "pending" || run.isPending || marketPending;
   const ask = founderAsk(companyName, missing, founders);
   const hasResearch = Boolean(snapshot?.researchedAt) || facts.length > 0 || state === "ok";
+  const hasMarket =
+    Boolean(market?.summary) ||
+    Boolean(market?.stageGuess) ||
+    (market?.comps?.length ?? 0) > 0 ||
+    (market?.inferences?.length ?? 0) > 0 ||
+    (market?.ranges?.length ?? 0) > 0;
   const disabledReason = !domain
     ? "Add a website on this company first."
     : agentsReady && !financialsId
@@ -580,7 +603,7 @@ export default function FinancialsCard({
   const canRun = Boolean(domain && financialsId && !pending);
   const summary = snapshot?.summary?.trim() ?? "";
   const summaryLead = summary.split(/(?<=\.)\s+/)[0] ?? summary;
-  const hasDetail = Boolean(summary || facts.length || series.length || mix);
+  const hasDetail = Boolean(summary || facts.length || series.length || mix || hasMarket);
 
   async function copyAsk() {
     if (!ask) return;
@@ -764,6 +787,95 @@ export default function FinancialsCard({
                       })()
                     : `Empty until you run Financials Enricher${domain ? ` on ${domain}` : ""}.`}
             </p>
+          )}
+
+          {marketPending && !hasMarket && (
+            <p className="animate-status-in border-b border-paper-900/[0.08] px-3 py-2 text-[12px] text-paper-600">
+              <span className="mr-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 align-middle" />
+              Public books look thin — Market Context is pulling comps and stage bands…
+            </p>
+          )}
+
+          {hasMarket && market && (
+            <div className="animate-status-in border-b border-paper-900/[0.08] px-3 py-2.5">
+              <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
+                <p className="text-[12px] font-semibold text-paper-900">Market context</p>
+                <span className="rounded border border-paper-900/15 bg-paper-50 px-1.5 py-px font-mono text-[9px] uppercase tracking-wide text-paper-500">
+                  Not company-reported
+                </span>
+                {market.stageGuess?.label && (
+                  <span className="text-[11px] text-paper-600">
+                    Stage guess · {market.stageGuess.label}
+                    {market.stageGuess.confidence ? (
+                      <span className="text-paper-400"> · {market.stageGuess.confidence}</span>
+                    ) : null}
+                  </span>
+                )}
+              </div>
+              {market.summary && (
+                <p className="text-[12px] leading-5 text-paper-700">{market.summary}</p>
+              )}
+              {market.stageGuess?.rationale && (
+                <p className="mt-1 text-[11px] leading-4 text-paper-500">{market.stageGuess.rationale}</p>
+              )}
+              {(market.ranges?.length ?? 0) > 0 && (
+                <ul className="mt-2 space-y-1 border-t border-paper-900/[0.06] pt-2">
+                  {market.ranges!.map((r, i) => (
+                    <li key={`${r.metric}-${i}`} className="flex items-baseline justify-between gap-3 text-[12px]">
+                      <span className="text-paper-600">{r.metric}</span>
+                      <span className="num text-right text-paper-900">{r.band}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(market.inferences?.length ?? 0) > 0 && (
+                <ul className="mt-2 space-y-1.5 border-t border-paper-900/[0.06] pt-2">
+                  {market.inferences!.map((inf, i) => (
+                    <li key={`${inf.label}-${i}`} className="text-[12px]">
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span className="font-medium text-paper-800">{inf.label}</span>
+                        <span className="num text-paper-900">{inf.value}</span>
+                        <span className="rounded border border-amber-500/25 bg-amber-50 px-1 py-px font-mono text-[9px] uppercase tracking-wide text-amber-800">
+                          {inf.kind === "comp_band" ? "comp band" : inf.kind}
+                        </span>
+                      </div>
+                      {inf.basis && <p className="mt-0.5 text-[10px] text-paper-500">{inf.basis}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(market.comps?.length ?? 0) > 0 && (
+                <div className="mt-2 border-t border-paper-900/[0.06] pt-2">
+                  <p className="mb-1 font-mono text-[10px] uppercase tracking-wide text-paper-400">
+                    Comps · {market.comps!.length}
+                  </p>
+                  <ul className="space-y-1.5">
+                    {market.comps!.map((c, i) => (
+                      <li key={`${c.name}-${i}`} className="text-[12px]">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          {c.url ? (
+                            <a
+                              href={c.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-medium text-paper-900 underline-offset-2 hover:underline"
+                            >
+                              {c.name}
+                            </a>
+                          ) : (
+                            <span className="font-medium text-paper-900">{c.name}</span>
+                          )}
+                          {c.stage && <span className="text-paper-500">{c.stage}</span>}
+                          {c.raise && <span className="num text-paper-800">{c.raise}</span>}
+                          {c.valuation && <span className="num text-paper-800">{c.valuation}</span>}
+                        </div>
+                        {c.note && <p className="text-[10px] text-paper-500">{c.note}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           )}
 
           {ask && state !== "pending" && state !== "stale_api" && missing.length > 0 && (

@@ -91,7 +91,14 @@ export async function executeAgentRun(
       if (!companyId) throw new Error("Financials Enricher requires a company scope");
       steps.push({ step: "parallel_financials", status: "running", at: now() });
       const { enrichCompanyFinancials } = await import("../services/financialEnrichment.js");
-      let result: { enriched: boolean; detail?: string; domain?: string | null; factCount?: number };
+      let result: {
+        enriched: boolean;
+        detail?: string;
+        domain?: string | null;
+        factCount?: number;
+        sparse?: boolean;
+        metricsFilled?: number;
+      };
       try {
         result = await enrichCompanyFinancials(ctx, workspaceId, companyId, { announce: false });
       } catch (err) {
@@ -100,6 +107,8 @@ export async function executeAgentRun(
           detail: shortQueryError(err),
           domain: null,
           factCount: 0,
+          sparse: true,
+          metricsFilled: 0,
         };
       }
       output = {
@@ -107,6 +116,8 @@ export async function executeAgentRun(
         detail: result.detail ?? null,
         domain: result.domain ?? null,
         factCount: result.factCount ?? 0,
+        sparse: result.sparse ?? !result.enriched,
+        metricsFilled: result.metricsFilled ?? 0,
         screened: false,
       };
       const sentence = result.enriched
@@ -114,6 +125,37 @@ export async function executeAgentRun(
         : explainEnrichmentSkip(result.domain, result.detail);
       steps.push({
         step: result.enriched ? "financials_enriched" : "skipped",
+        status: "ok",
+        detail: sentence,
+        at: now(),
+      });
+    } else if (agent.name === "Market Context") {
+      if (!companyId) throw new Error("Market Context requires a company scope");
+      steps.push({ step: "parallel_market_context", status: "running", at: now() });
+      const { enrichCompanyMarketContext } = await import("../services/marketContext.js");
+      let result: { enriched: boolean; detail?: string; domain?: string | null; compCount?: number };
+      try {
+        result = await enrichCompanyMarketContext(ctx, workspaceId, companyId, { announce: false });
+      } catch (err) {
+        result = {
+          enriched: false,
+          detail: shortQueryError(err),
+          domain: null,
+          compCount: 0,
+        };
+      }
+      output = {
+        enriched: result.enriched,
+        detail: result.detail ?? null,
+        domain: result.domain ?? null,
+        compCount: result.compCount ?? 0,
+        screened: false,
+      };
+      const sentence = result.enriched
+        ? `Market context for ${result.domain ?? "the company"}${result.detail ? ` (${result.detail})` : ""}.`
+        : explainEnrichmentSkip(result.domain, result.detail);
+      steps.push({
+        step: result.enriched ? "market_context" : "skipped",
         status: "ok",
         detail: sentence,
         at: now(),
@@ -618,9 +660,23 @@ function summarizeAgentCompletion(
     if (output.enriched) {
       const n = typeof output.factCount === "number" ? output.factCount : null;
       const domain = typeof output.domain === "string" && output.domain ? output.domain : "the company";
+      const sparse = output.sparse === true ? " (sparse — Market Context may follow)" : "";
       return n != null
-        ? `Financials Enricher found ${n} public fact${n === 1 ? "" : "s"} for ${domain}.`
-        : `Financials Enricher researched ${domain}.`;
+        ? `Financials Enricher found ${n} public fact${n === 1 ? "" : "s"} for ${domain}.${sparse}`
+        : `Financials Enricher researched ${domain}.${sparse}`;
+    }
+    return explainEnrichmentSkip(
+      typeof output.domain === "string" ? output.domain : null,
+      typeof output.detail === "string" ? output.detail : null,
+    );
+  }
+  if (agentName === "Market Context") {
+    if (output.enriched) {
+      const n = typeof output.compCount === "number" ? output.compCount : null;
+      const domain = typeof output.domain === "string" && output.domain ? output.domain : "the company";
+      return n != null
+        ? `Market Context found ${n} comp${n === 1 ? "" : "s"} for ${domain}.`
+        : `Market Context researched ${domain}.`;
     }
     return explainEnrichmentSkip(
       typeof output.domain === "string" ? output.domain : null,

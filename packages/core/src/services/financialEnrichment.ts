@@ -8,6 +8,7 @@ import {
   researchCompanyFinancials,
   type ParallelFinancialsResearch,
 } from "./parallel.js";
+import { isFinancialsSparse } from "./marketContext.js";
 
 export type FinancialsSnapshot = ParallelFinancialsResearch & {
   basisStored: boolean;
@@ -19,7 +20,14 @@ export async function enrichCompanyFinancials(
   workspaceId: string,
   companyId: string,
   opts: { announce?: boolean } = {},
-): Promise<{ enriched: boolean; detail?: string; domain?: string | null; factCount?: number }> {
+): Promise<{
+  enriched: boolean;
+  detail?: string;
+  domain?: string | null;
+  factCount?: number;
+  sparse?: boolean;
+  metricsFilled?: number;
+}> {
   const [company] = await ctx.db
     .select({
       id: companies.id,
@@ -87,8 +95,26 @@ export async function enrichCompanyFinancials(
 
   const factCount = research.facts.length;
   const enriched = factCount > 0 || wrote.length > 0 || Boolean(research.summary);
+  const metricsFilled = [
+    company.askAmount ?? research.askUsd,
+    company.valuation ?? research.valuationUsd,
+    company.arrUsd ?? research.arrUsd,
+    company.yoyGrowthPct ?? research.yoyGrowthPct,
+    company.netBurnUsd ?? research.netBurnUsd,
+    company.cashUsd ?? research.cashUsd,
+    company.runwayMonths ?? research.runwayMonths,
+  ].filter((v) => v != null).length;
+  const sparse = isFinancialsSparse({ enriched, factCount, metricsFilled });
+
   if (!enriched) {
-    return { enriched: false, detail: "no public financials", domain: company.domain, factCount: 0 };
+    return {
+      enriched: false,
+      detail: "no public financials",
+      domain: company.domain,
+      factCount: 0,
+      sparse: true,
+      metricsFilled,
+    };
   }
 
   if (opts.announce !== false) {
@@ -105,6 +131,7 @@ export async function enrichCompanyFinancials(
         domain: company.domain,
         agentName: "Financials Enricher",
         factCount,
+        sparse,
         patchKeys: wrote,
         skippedKeys: skipped,
         processor: research.processor,
@@ -116,11 +143,14 @@ export async function enrichCompanyFinancials(
     factCount ? `${factCount} facts` : null,
     wrote.length ? `patched ${wrote.join(",")}` : null,
     skipped.length ? `skipped ${skipped.join(",")}` : null,
+    sparse ? "sparse" : null,
   ].filter(Boolean);
   return {
     enriched: true,
     detail: parts.join("; ") || "researched",
     domain: company.domain,
     factCount,
+    sparse,
+    metricsFilled,
   };
 }
