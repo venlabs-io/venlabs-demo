@@ -60,6 +60,7 @@ interface Company {
   netBurnUsd: number | null;
   cashUsd: number | null;
   runwayMonths: number | null;
+  financialsSnapshot?: FinancialsSnapshot | Record<string, unknown> | null;
   firmInvested: boolean | null;
   syndicateStatus: "queued" | "presented" | null;
   submittedAt: string | null;
