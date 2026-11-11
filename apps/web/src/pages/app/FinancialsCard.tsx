@@ -84,20 +84,43 @@ function isFinancialsAgent(a: ActivityItem): boolean {
   );
 }
 
-function financialsState(activity: ActivityItem[]): "pending" | "ok" | "skipped" | "none" {
+/** Old API builds treat Financials Enricher as a generic custom agent (thesis score). */
+function isStaleApiFinancialsOutput(output: Record<string, unknown> | null): boolean {
+  if (!output) return false;
+  if (output.enriched === true || typeof output.factCount === "number") return false;
+  return (
+    typeof output.fitScore === "number" ||
+    typeof output.recommendation === "string" ||
+    output.screened === true
+  );
+}
+
+function financialsState(activity: ActivityItem[]): "pending" | "ok" | "skipped" | "stale_api" | "none" {
   let skipped = false;
+  let stale = false;
   for (const a of activity) {
     if (!isFinancialsAgent(a)) continue;
     if (a.type === "agent_run.queued" || a.type === "agent_run.running") return "pending";
     const output =
       a.data?.output && typeof a.data.output === "object" ? (a.data.output as Record<string, unknown>) : null;
+    if (isStaleApiFinancialsOutput(output)) {
+      stale = true;
+      continue;
+    }
     if (output?.enriched === true || /^Financials (Enricher found|researched)/i.test(a.summary)) {
       return "ok";
     }
     if (output?.enriched === false || /skipped|Couldn't enrich|no public financials/i.test(a.summary)) {
       skipped = true;
     }
+    // "finished" with no enrichment payload is not success
+    if (a.type === "agent_run.completed" && !output?.enriched && !/^Financials (Enricher found|researched)/i.test(a.summary)) {
+      if (a.summary === "Financials Enricher finished" || /Financials Enricher finished/i.test(a.summary)) {
+        stale = true;
+      }
+    }
   }
+  if (stale) return "stale_api";
   return skipped ? "skipped" : "none";
 }
 
@@ -106,6 +129,9 @@ function skipReason(activity: ActivityItem[]): string | null {
     if (!isFinancialsAgent(a)) continue;
     const output =
       a.data?.output && typeof a.data.output === "object" ? (a.data.output as Record<string, unknown>) : null;
+    if (isStaleApiFinancialsOutput(output) || /Financials Enricher finished/i.test(a.summary)) {
+      return "API is still on an old build — it scored the company instead of researching financials. Manual Deploy copyr-api on Render, wait for /health to show gitSha, then re-run.";
+    }
     if (typeof output?.detail === "string" && output.detail) {
       if (output.detail.trim() === "no public financials") {
         return "Parallel researched this company and found no public financial figures.";
@@ -300,23 +326,29 @@ export default function FinancialsCard({
       )}
 
       {domain && missing.length > 0 && state !== "pending" && (
-        <p className="border-t border-paper-900/[0.08] px-3 py-2 text-[12px] leading-4 text-paper-600">
-          {state === "skipped"
-            ? skipReason(activity) ?? "Financials research did not fill headline metrics."
-            : hasResearch
-              ? (() => {
-                  const gap = missing.join(", ").replace(/, ([^,]*)$/, ", and $1");
-                  const have = filled.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, ", and $1");
-                  if (filled.length || facts.length) {
-                    return `${have ? `Headline on file: ${have}. ` : ""}${facts.length ? `${facts.length} additional public fact${facts.length === 1 ? "" : "s"} listed. ` : ""}Still missing ${gap}.`;
-                  }
-                  return `Financials Enricher ran and found no public figures for the headline rows. Gaps: ${gap}.`;
-                })()
-              : `Empty until you run Financials Enricher${domain ? ` on ${domain}` : ""}. Automatic Website Enricher only fills company metadata.`}
+        <p
+          className={`border-t border-paper-900/[0.08] px-3 py-2 text-[12px] leading-4 ${
+            state === "stale_api" ? "text-red-700" : "text-paper-600"
+          }`}
+        >
+          {state === "stale_api"
+            ? skipReason(activity)
+            : state === "skipped"
+              ? skipReason(activity) ?? "Financials research did not fill headline metrics."
+              : hasResearch
+                ? (() => {
+                    const gap = missing.join(", ").replace(/, ([^,]*)$/, ", and $1");
+                    const have = filled.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, ", and $1");
+                    if (filled.length || facts.length) {
+                      return `${have ? `Headline on file: ${have}. ` : ""}${facts.length ? `${facts.length} additional public fact${facts.length === 1 ? "" : "s"} listed. ` : ""}Still missing ${gap}.`;
+                    }
+                    return `Financials Enricher ran and found no public figures for the headline rows. Gaps: ${gap}.`;
+                  })()
+                : `Empty until you run Financials Enricher${domain ? ` on ${domain}` : ""}. Automatic Website Enricher only fills company metadata.`}
         </p>
       )}
 
-      {ask && state !== "pending" && missing.length > 0 && (
+      {ask && state !== "pending" && state !== "stale_api" && missing.length > 0 && (
         <div className="border-t border-paper-900/[0.08] px-3 py-2.5">
           <p className="whitespace-pre-wrap text-[12px] leading-[17px] text-paper-800">{ask.body}</p>
           <div className="mt-2 flex flex-wrap gap-2">
