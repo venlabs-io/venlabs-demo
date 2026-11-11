@@ -48,9 +48,20 @@ function dispatchActivity(client: QueryClient, data: { entityType: string; type:
     portfolio_update: [["portfolio"]],
     stage: [["pipelines"], ["activity"]],
     activity: [["activity"]],
-    // agent / workflow runs land on the company timeline + diligence side panel
-    agent_run: [["activity"], ["notes"], ["spaces"], ["tasks"], ["automations-overview"]],
-    workflow_run: [["activity"], ["automations-overview"]],
+    // agent / workflow runs land on the company timeline + diligence side panel.
+    // Enrichers write company fields / financials_snapshot — refresh company, not only activity.
+    agent_run: [
+      ["activity"],
+      ["notes"],
+      ["spaces"],
+      ["tasks"],
+      ["automations-overview"],
+      ["company"],
+      ["companies"],
+      ["contacts"],
+      ["deals"],
+    ],
+    workflow_run: [["activity"], ["automations-overview"], ["company"], ["companies"]],
     space: [["spaces"], ["tasks"]],
     task: [["tasks"], ["spaces"]],
   };
@@ -62,13 +73,18 @@ function dispatchActivity(client: QueryClient, data: { entityType: string; type:
   if (data.entityType === "deal" || data.entityType === "stage") {
     invalidateDealsSoon(client);
   }
-  // Always refresh the automations overview on AI work so Agents → Runs stays live
+  // Always refresh the automations overview on AI work so Agents → Runs stays live.
+  // Also refresh company — Website/Financials Enricher complete as agent_run.*, not company.updated.
   if (data.type?.startsWith("agent_run") || data.type?.startsWith("workflow")) {
     void client.invalidateQueries({ queryKey: ["automations-overview"] });
     void client.invalidateQueries({ queryKey: ["activity"] });
     void client.invalidateQueries({ queryKey: ["notes"] });
     void client.invalidateQueries({ queryKey: ["spaces"] });
     void client.invalidateQueries({ queryKey: ["tasks"] });
+    void client.invalidateQueries({ queryKey: ["company"] });
+    void client.invalidateQueries({ queryKey: ["companies"] });
+    void client.invalidateQueries({ queryKey: ["contacts"] });
+    void client.invalidateQueries({ queryKey: ["deals"] });
   }
 }
 

@@ -1279,10 +1279,17 @@ function uniqueNotes(items: Note[]): Note[] {
 
 function enricherPending(items: Activity[]): boolean {
   return items.some((a) => {
+    if (a.type !== "agent_run.queued" && a.type !== "agent_run.running") return false;
     const name = typeof a.data?.agentName === "string" ? a.data.agentName : "";
-    const isEnricher = name === "Website Enricher" || a.summary.startsWith("Website Enricher");
-    if (!isEnricher) return false;
-    return a.type === "agent_run.queued" || a.type === "agent_run.running";
+    // These agents write company fields / financials_snapshot — keep polling until done.
+    return (
+      name === "Website Enricher" ||
+      name === "Financials Enricher" ||
+      name === "Thesis Screener" ||
+      a.summary.startsWith("Website Enricher") ||
+      a.summary.startsWith("Financials Enricher") ||
+      a.summary.startsWith("Thesis Screener")
+    );
   });
 }
 
