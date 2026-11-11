@@ -445,7 +445,12 @@ export default function Pipeline() {
     staleTime: 2_000,
   });
   const liveByCompany = useMemo(
-    () => runsByCompany(activeRunsQ.data?.items ?? []),
+    () =>
+      runsByCompany(
+        (activeRunsQ.data?.items ?? []).filter(
+          (r) => r.status === "queued" || r.status === "running",
+        ),
+      ),
     [activeRunsQ.data?.items],
   );
 
