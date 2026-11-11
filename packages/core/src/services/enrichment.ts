@@ -242,7 +242,7 @@ async function loadCompanyBestEffort(
   return null;
 }
 
-/** Write what the live schema will take. Missing columns / overflow skip that field only. */
+/** Write what the live schema will take. Missing columns / overflow skip that field only. Never throws. */
 async function applyPatchBestEffort(
   ctx: CoreContext,
   companyId: string,
@@ -259,13 +259,18 @@ async function applyPatchBestEffort(
       return { wrote: Object.keys(pending), skipped };
     } catch (err) {
       const missing = missingColumnName(err);
-      if (!missing) break;
-      const keys = jsKeysForSqlColumn(missing).filter((key) => key in pending);
-      if (!keys.length) break;
-      for (const key of keys) {
-        skipped.push(key);
-        delete pending[key];
+      if (missing) {
+        const keys = jsKeysForSqlColumn(missing).filter((key) => key in pending);
+        if (keys.length) {
+          for (const key of keys) {
+            skipped.push(key);
+            delete pending[key];
+          }
+          continue;
+        }
       }
+      // Unknown batch failure — fall through to one field at a time.
+      break;
     }
   }
 

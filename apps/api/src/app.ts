@@ -217,10 +217,15 @@ export async function buildApp(opts: { core?: Core } = {}) {
   await app.register(logoRoutes, { prefix: "/api/v1" });
   await registerSse(app, core);
 
-  // health
+  // health — include git sha so we can tell if Render recycled onto main
   app.get("/health", async () => ({
     ok: true,
     ts: new Date().toISOString(),
+    gitSha:
+      process.env.RENDER_GIT_COMMIT?.slice(0, 7) ||
+      process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ||
+      process.env.GIT_COMMIT?.slice(0, 7) ||
+      null,
     workers: {
       enabled: core.workersEnabled,
       started: core.workersStarted,

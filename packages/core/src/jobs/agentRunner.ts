@@ -58,12 +58,21 @@ export async function executeAgentRun(
       try {
         result = await enrichCompanyFromDomain(ctx, workspaceId, companyId, { announce: false });
       } catch (err) {
-        if (!isSkippableWriteError(err)) throw err;
+        // Website Enricher must never fail the agent run over a write/schema miss.
+        // Skip the bad field / report the reason; profile work that already landed stays.
         result = {
           enriched: false,
           detail: shortQueryError(err),
           domain: null,
         };
+        if (!isSkippableWriteError(err)) {
+          steps.push({
+            step: "enrich_soft_fail",
+            status: "ok",
+            detail: shortQueryError(err).slice(0, 200),
+            at: now(),
+          });
+        }
       }
       output = {
         enriched: result.enriched,
