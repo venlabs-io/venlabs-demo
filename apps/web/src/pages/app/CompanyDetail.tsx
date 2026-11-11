@@ -77,6 +77,7 @@ interface Document_ {
 interface Note { id: string; body: string; authorName?: string | null; createdAt: string; pinned: boolean }
 interface Activity {
   id: string;
+  entityId: string;
   type: string;
   summary: string;
   actor: string;
