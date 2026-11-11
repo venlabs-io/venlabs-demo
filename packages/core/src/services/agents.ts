@@ -475,10 +475,10 @@ export async function queueAgentRun(
     companyId: run.companyId,
     dealId: run.dealId,
     type: "agent_run.queued",
-    summary: `Agent "${agent.name}" queued (${run.trigger})`,
+    summary: `${agent.name} is running…`,
     actor: session.actor?.userId ? "user" : "ai",
     actorUserId: session.actor?.userId ?? null,
-    data: { timeline: "hidden" },
+    data: { agentName: agent.name, agentId: agent.id, trigger: run.trigger },
   });
 
   if (input.runInline) {

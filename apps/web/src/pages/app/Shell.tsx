@@ -18,7 +18,7 @@ import {
   IconLayers,
 } from "../../components/icons";
 import { CommandPalette, type SearchFilter } from "../../components/CommandPalette";
-import { useRealtime } from "../../lib/sse";
+import { useRealtime, useSseStatus } from "../../lib/sse";
 import { api, getWorkspaceSlug, rememberWorkspaceSlug } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import AddCompanyModal from "./AddCompanyModal";
@@ -108,6 +108,7 @@ export default function AppShell() {
   }
 
   useRealtime(liveSlug ?? "");
+  const sseStatus = useSseStatus();
 
   useEffect(() => {
     if (ws?.slug) rememberWorkspaceSlug(ws.slug);
@@ -304,9 +305,27 @@ export default function AppShell() {
           <div className="flex-1" />
           <ThemeToggle dark={dark} onToggle={toggle} />
           {isAssistantRoute && <AssistantAlpha />}
-          <span className="hidden items-center gap-1.5 text-xs text-paper-500 md:flex">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-            Live
+          <span
+            className="hidden items-center gap-1.5 text-xs text-paper-500 md:flex"
+            title={
+              sseStatus === "live"
+                ? "Connected — company and agent updates stream in automatically"
+                : sseStatus === "connecting"
+                  ? "Connecting to live updates…"
+                  : "Live updates offline — retrying"
+            }
+          >
+            <span
+              className={cx(
+                "h-1.5 w-1.5 rounded-full",
+                sseStatus === "live"
+                  ? "animate-pulse bg-emerald-500"
+                  : sseStatus === "connecting"
+                    ? "animate-pulse bg-amber-400"
+                    : "bg-paper-400",
+              )}
+            />
+            {sseStatus === "live" ? "Live" : sseStatus === "connecting" ? "Connecting" : "Offline"}
           </span>
         </div>
 

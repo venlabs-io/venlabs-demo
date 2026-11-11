@@ -277,6 +277,7 @@ export default function CompanyDetail() {
   const fieldEntries = Object.entries(c.fields ?? {}).filter(([, v]) => v !== null && v !== undefined);
   const screen = parseScreenTag(c.tags);
   const enrichBlocked = enrichOutcome(activityQ.data?.items ?? []) === "failed";
+  const runningAgents = pendingAgentNames(activityQ.data?.items ?? []);
   const userTags = stripScreenTags(c.tags ?? []);
   const shownNotes = visibleNotes(notesQ.data ?? [], activityQ.data?.items ?? []);
   const savedThesis = (activityQ.data?.items ?? []).find(
@@ -317,6 +318,17 @@ export default function CompanyDetail() {
           </button>
         </div>
       </div>
+
+      {runningAgents.length > 0 && (
+        <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-paper-900/[0.08] bg-paper-100 px-3.5 py-2.5 text-[13px] text-paper-700">
+          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+          <span>
+            {runningAgents.length === 1
+              ? `${runningAgents[0]} is running — this page updates when it finishes.`
+              : `${runningAgents.join(" · ")} are running — this page updates when they finish.`}
+          </span>
+        </div>
+      )}
 
       <header className="panel p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -617,7 +629,13 @@ export default function CompanyDetail() {
                   <span
                     className={cx(
                       "absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white",
-                      a.actor === "ai" ? "bg-violet-400" : a.actor === "user" ? "bg-brand-500" : "bg-paper-300",
+                      a.type === "agent_run.queued" || a.type === "agent_run.running"
+                        ? "animate-pulse bg-emerald-500"
+                        : a.actor === "ai"
+                          ? "bg-violet-400"
+                          : a.actor === "user"
+                            ? "bg-brand-500"
+                            : "bg-paper-300",
                     )}
                   />
                   <div className="flex items-start gap-2 text-sm">
@@ -629,7 +647,7 @@ export default function CompanyDetail() {
                         <ActivityTypeBadge type={a.type} />
                         <span className="text-[11px] text-paper-500">{timeAgo(a.createdAt)}</span>
                       </div>
-                      <p className="mt-0.5 text-paper-900">{a.summary}</p>
+                      <p className={cx("mt-0.5 text-paper-900", (a.type === "agent_run.queued" || a.type === "agent_run.running") && "text-paper-700")}>{a.summary}</p>
                       {a.type === "thesis.generated" && typeof a.data?.memo === "string" && a.data.memo.trim() ? (
                         <button
                           type="button"
@@ -1277,20 +1295,49 @@ function uniqueNotes(items: Note[]): Note[] {
   });
 }
 
-function enricherPending(items: Activity[]): boolean {
-  return items.some((a) => {
+function isCompanyEnricherActivity(a: Activity): boolean {
+  const name = typeof a.data?.agentName === "string" ? a.data.agentName : "";
+  return (
+    name === "Website Enricher" ||
+    name === "Financials Enricher" ||
+    name === "Thesis Screener" ||
+    a.summary.startsWith("Website Enricher") ||
+    a.summary.startsWith("Financials Enricher") ||
+    a.summary.startsWith("Thesis Screener")
+  );
+}
+
+/** Open queued/running enricher runs (drop ones that already completed/failed). */
+function openEnricherRuns(items: Activity[]): Activity[] {
+  const finished = new Set(
+    items
+      .filter((a) => a.type === "agent_run.completed" || a.type === "agent_run.failed")
+      .map((a) => a.entityId),
+  );
+  return items.filter((a) => {
     if (a.type !== "agent_run.queued" && a.type !== "agent_run.running") return false;
-    const name = typeof a.data?.agentName === "string" ? a.data.agentName : "";
-    // These agents write company fields / financials_snapshot — keep polling until done.
-    return (
-      name === "Website Enricher" ||
-      name === "Financials Enricher" ||
-      name === "Thesis Screener" ||
-      a.summary.startsWith("Website Enricher") ||
-      a.summary.startsWith("Financials Enricher") ||
-      a.summary.startsWith("Thesis Screener")
-    );
+    if (finished.has(a.entityId)) return false;
+    return isCompanyEnricherActivity(a);
   });
+}
+
+function enricherPending(items: Activity[]): boolean {
+  return openEnricherRuns(items).length > 0;
+}
+
+function pendingAgentNames(items: Activity[]): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const a of openEnricherRuns(items)) {
+    const name =
+      (typeof a.data?.agentName === "string" && a.data.agentName) ||
+      a.summary.replace(/\s+is running…$/i, "").trim() ||
+      "Agent";
+    if (seen.has(name)) continue;
+    seen.add(name);
+    names.push(name);
+  }
+  return names;
 }
 
 function enrichOutcome(items: Activity[]): "failed" | "ok" | "none" {
@@ -1313,10 +1360,22 @@ function visibleNotes(notes: Note[], _activity: Activity[]): Note[] {
 
 function timelineItems(items: Activity[]): Activity[] {
   const suppressScores = enrichOutcome(items) === "failed";
+  const finishedRuns = new Set(
+    items
+      .filter((a) => a.type === "agent_run.completed" || a.type === "agent_run.failed")
+      .map((a) => a.entityId),
+  );
   const seen = new Set<string>();
   const out: Activity[] = [];
   for (const a of items) {
-    if (a.type === "agent_run.queued" || a.data?.timeline === "hidden" || a.data?.silent === true) continue;
+    if (a.data?.timeline === "hidden" || a.data?.silent === true) continue;
+    // Show "X is running…" until that run finishes — then drop it so only the result remains.
+    if (
+      (a.type === "agent_run.queued" || a.type === "agent_run.running") &&
+      finishedRuns.has(a.entityId)
+    ) {
+      continue;
+    }
     if (a.type === "workflow.run" && isDispatchNoise(a)) continue;
     if (suppressScores && isThesisScore(a)) continue;
     const summary = presentActivitySummary(a);
@@ -1476,25 +1535,29 @@ function ActivityTypeBadge({ type }: { type: string }) {
   const label =
     type === "workflow.run"
       ? "workflow"
-      : type === "agent_run.completed"
-        ? "result"
-        : type === "agent_run.failed"
-          ? "failed"
-          : type === "note.added"
-            ? "note"
-                : type === "company.created"
-              ? "created"
-              : type === "thesis.generated"
-                ? "memo"
-              : type === "deal.stage_changed"
-                ? "stage"
-                : type.replace(/[._]/g, " ");
+      : type === "agent_run.queued" || type === "agent_run.running"
+        ? "running"
+        : type === "agent_run.completed"
+          ? "result"
+          : type === "agent_run.failed"
+            ? "failed"
+            : type === "note.added"
+              ? "note"
+              : type === "company.created"
+                ? "created"
+                : type === "thesis.generated"
+                  ? "memo"
+                  : type === "deal.stage_changed"
+                    ? "stage"
+                    : type.replace(/[._]/g, " ");
   const tone =
-    type.startsWith("workflow") || type.startsWith("agent")
-      ? "indigo"
-      : type === "deal.stage_changed"
-        ? "amber"
-        : "slate";
+    type === "agent_run.queued" || type === "agent_run.running"
+      ? "green"
+      : type.startsWith("workflow") || type.startsWith("agent")
+        ? "indigo"
+        : type === "deal.stage_changed"
+          ? "amber"
+          : "slate";
   return <Badge tone={tone}>{label}</Badge>;
 }
 
