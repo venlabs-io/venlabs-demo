@@ -19,6 +19,7 @@ describe("screen material", () => {
       "Parallel researched devin.ai and found no public ARR, growth, burn, cash, or runway.",
     );
     expect(explainEnrichmentSkip("example.com", "fetch timeout — no html")).toContain("didn't respond");
+    expect(explainEnrichmentSkip("acme.com", 'column "arr_usd" does not exist')).toContain("skipped");
   });
 
   it("does not score a bare name and sector", () => {

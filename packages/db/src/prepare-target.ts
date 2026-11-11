@@ -102,6 +102,19 @@ function quoteIdent(name: string): string {
   return `"${name}"`;
 }
 
+/** Columns 0009 adds. Safe to re-run. Covers Render when AUTO_MIGRATE/preDeploy never applied 0009. */
+export const COMPANY_OPERATING_METRICS_SQL = `
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "arr_usd" numeric(14, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "yoy_growth_pct" numeric(8, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "net_burn_usd" numeric(14, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "cash_usd" numeric(14, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "runway_months" integer;
+`.trim();
+
+export async function ensureCompanyOperatingMetrics(db: Database): Promise<void> {
+  await poolOf(db).query(COMPANY_OPERATING_METRICS_SQL);
+}
+
 /**
  * Enable RLS on public tables with no policies. The Copyr API connects as
  * `postgres` (BYPASSRLS). Anon PostgREST access is denied — important on

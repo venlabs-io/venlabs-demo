@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "@copyr/config";
 import { createDb } from "./index.js";
-import { enablePublicRls, preserveNonCopyrDeals } from "./prepare-target.js";
+import { enablePublicRls, ensureCompanyOperatingMetrics, preserveNonCopyrDeals } from "./prepare-target.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -20,6 +20,8 @@ export async function runMigrations(databaseUrl?: string): Promise<void> {
   }
 
   await migrate(db, { migrationsFolder });
+  // 0009 is in the journal, but a skipped pre-deploy still leaves these missing.
+  await ensureCompanyOperatingMetrics(db);
   const rls = await enablePublicRls(db);
   if (rls > 0) {
     console.log(`Enabled row level security on ${rls} public table(s) (no anon policies; API uses postgres).`);

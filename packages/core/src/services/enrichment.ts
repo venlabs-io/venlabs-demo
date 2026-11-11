@@ -1,10 +1,13 @@
-import { eq, and } from "drizzle-orm";
+import { eq, and, getTableColumns } from "drizzle-orm";
 import { companies, contacts, customFields, fieldValues } from "@copyr/db/schema.js";
 import type { CoreContext, Session } from "../context.js";
 import { logActivity } from "../activity.js";
 import { parseRoundLabel } from "../roundLabel.js";
 import { isPlaceholderCopy } from "../screenMaterial.js";
 import { researchCompany, type ParallelCompanyProfile } from "./parallel.js";
+import { jsKeysForSqlColumn, missingColumnName, omitSqlColumn } from "../bestEffortSql.js";
+
+type CompanyRow = typeof companies.$inferSelect;
 
 /** Research the company with Parallel and fill empty profile fields. */
 export async function enrichCompanyFromDomain(
@@ -13,10 +16,7 @@ export async function enrichCompanyFromDomain(
   companyId: string,
   opts: { announce?: boolean } = {},
 ): Promise<{ enriched: boolean; detail?: string; domain?: string | null }> {
-  const [company] = await ctx.db
-    .select()
-    .from(companies)
-    .where(and(eq(companies.id, companyId), eq(companies.workspaceId, workspaceId)));
+  const company = await loadCompanyBestEffort(ctx, workspaceId, companyId);
   if (!company) return { enriched: false, detail: "company not found" };
   if (!company.domain) return { enriched: false, detail: "no domain", domain: null };
 
@@ -54,35 +54,44 @@ export async function enrichCompanyFromDomain(
     // best-effort
   }
 
-  const patch: Record<string, unknown> = {};
+  const profilePatch: Record<string, unknown> = {};
+  const metricsPatch: Record<string, unknown> = {};
   const descriptionMissing = !company.description || isPlaceholderCopy(company.description);
-  if (descriptionMissing && desc) patch.description = desc.slice(0, 1000);
+  if (descriptionMissing && desc) profilePatch.description = desc.slice(0, 1000);
   const sector = profile.sector || inferredSector;
-  if (!company.sector && sector) patch.sector = sector;
-  if (!company.location && profile.location) patch.location = profile.location;
-  if (company.foundedYear == null && profile.foundedYear != null) patch.foundedYear = profile.foundedYear;
-  if (company.employeeCount == null && profile.employeeCount != null) patch.employeeCount = profile.employeeCount;
-  if (!company.linkedinUrl && profile.linkedinUrl) patch.linkedinUrl = profile.linkedinUrl;
-  if (!company.roundStage && !company.roundLabel && profile.latestRound) {
-    patch.roundLabel = profile.latestRound;
-    const parsed = parseRoundLabel(profile.latestRound);
-    if (parsed.roundStage) patch.roundStage = parsed.roundStage;
+  if (!company.sector && sector) profilePatch.sector = sector;
+  if (!company.location && profile.location) profilePatch.location = profile.location;
+  if (company.foundedYear == null && profile.foundedYear != null) profilePatch.foundedYear = profile.foundedYear;
+  if (company.employeeCount == null && profile.employeeCount != null) {
+    profilePatch.employeeCount = profile.employeeCount;
   }
-  if (company.askAmount == null && profile.askUsd != null) patch.askAmount = String(profile.askUsd);
-  if (company.valuation == null && profile.valuationUsd != null) patch.valuation = String(profile.valuationUsd);
-  if (company.arrUsd == null && profile.arrUsd != null) patch.arrUsd = String(profile.arrUsd);
-  if (company.yoyGrowthPct == null && profile.yoyGrowthPct != null) patch.yoyGrowthPct = String(profile.yoyGrowthPct);
-  if (company.netBurnUsd == null && profile.netBurnUsd != null) patch.netBurnUsd = String(profile.netBurnUsd);
-  if (company.cashUsd == null && profile.cashUsd != null) patch.cashUsd = String(profile.cashUsd);
-  if (company.runwayMonths == null && profile.runwayMonths != null) patch.runwayMonths = profile.runwayMonths;
+  if (!company.linkedinUrl && profile.linkedinUrl) profilePatch.linkedinUrl = profile.linkedinUrl;
+  if (!company.roundStage && !company.roundLabel && profile.latestRound) {
+    profilePatch.roundLabel = profile.latestRound;
+    const parsed = parseRoundLabel(profile.latestRound);
+    if (parsed.roundStage) profilePatch.roundStage = parsed.roundStage;
+  }
+  if (company.askAmount == null && profile.askUsd != null) profilePatch.askAmount = String(profile.askUsd);
+  if (company.valuation == null && profile.valuationUsd != null) {
+    profilePatch.valuation = String(profile.valuationUsd);
+  }
+  if (company.arrUsd == null && profile.arrUsd != null) metricsPatch.arrUsd = String(profile.arrUsd);
+  if (company.yoyGrowthPct == null && profile.yoyGrowthPct != null) {
+    metricsPatch.yoyGrowthPct = String(profile.yoyGrowthPct);
+  }
+  if (company.netBurnUsd == null && profile.netBurnUsd != null) {
+    metricsPatch.netBurnUsd = String(profile.netBurnUsd);
+  }
+  if (company.cashUsd == null && profile.cashUsd != null) metricsPatch.cashUsd = String(profile.cashUsd);
+  if (company.runwayMonths == null && profile.runwayMonths != null) {
+    metricsPatch.runwayMonths = profile.runwayMonths;
+  }
 
   const foundersAdded = await fillFounders(ctx, workspaceId, companyId, profile);
 
-  let updated = false;
-  if (Object.keys(patch).length) {
-    await ctx.db.update(companies).set({ ...patch, updatedAt: new Date() }).where(eq(companies.id, companyId));
-    updated = true;
-  }
+  const patch: Record<string, unknown> = { ...profilePatch, ...metricsPatch };
+  const { wrote, skipped } = await applyPatchBestEffort(ctx, companyId, patch);
+  let updated = wrote.length > 0;
 
   if (Object.keys(inferredFields).length) {
     const { setFieldValues } = await import("./fields.js");
@@ -139,14 +148,15 @@ export async function enrichCompanyFromDomain(
     actor: "ai",
     data: {
       domain: company.domain,
-      patchKeys: Object.keys(patch),
+      patchKeys: wrote,
+      skippedKeys: skipped,
       inferredFields: Object.keys(inferredFields),
       foundersAdded,
     },
   });
 
-  const wrote = [...Object.keys(patch), foundersAdded ? "founders" : ""].filter(Boolean);
-  return { enriched: true, detail: `patched ${wrote.join(",")}`, domain: company.domain };
+  const wroteList = [...wrote, foundersAdded ? "founders" : ""].filter(Boolean);
+  return { enriched: true, detail: `patched ${wroteList.join(",")}`, domain: company.domain };
 }
 
 /** Add founders Parallel found, without duplicating people already on the company. */
@@ -157,24 +167,96 @@ async function fillFounders(
   profile: ParallelCompanyProfile,
 ): Promise<number> {
   if (!profile.founders.length) return 0;
-  const existing = await ctx.db
-    .select({ name: contacts.name })
-    .from(contacts)
-    .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.companyId, companyId)));
-  const have = new Set(existing.map((row) => row.name.trim().toLowerCase()));
-  let added = 0;
-  for (const founder of profile.founders) {
-    const key = founder.name.toLowerCase();
-    if (have.has(key)) continue;
-    have.add(key);
-    await ctx.db.insert(contacts).values({
-      workspaceId,
-      companyId,
-      name: founder.name,
-      title: founder.title || null,
-      isFounder: true,
-    });
-    added += 1;
+  try {
+    const existing = await ctx.db
+      .select({ name: contacts.name })
+      .from(contacts)
+      .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.companyId, companyId)));
+    const have = new Set(existing.map((row) => row.name.trim().toLowerCase()));
+    let added = 0;
+    for (const founder of profile.founders) {
+      const key = founder.name.toLowerCase();
+      if (have.has(key)) continue;
+      have.add(key);
+      try {
+        await ctx.db.insert(contacts).values({
+          workspaceId,
+          companyId,
+          name: founder.name,
+          title: founder.title || null,
+          isFounder: true,
+        });
+        added += 1;
+      } catch {
+        // one founder row must not fail the enricher
+      }
+    }
+    return added;
+  } catch {
+    return 0;
   }
-  return added;
+}
+
+async function loadCompanyBestEffort(
+  ctx: CoreContext,
+  workspaceId: string,
+  companyId: string,
+): Promise<Partial<CompanyRow> & Pick<CompanyRow, "id" | "name" | "workspaceId"> | null> {
+  let cols = getTableColumns(companies);
+  for (let i = 0; i < 24; i++) {
+    try {
+      const [row] = await ctx.db
+        .select(cols)
+        .from(companies)
+        .where(and(eq(companies.id, companyId), eq(companies.workspaceId, workspaceId)));
+      return (row ?? null) as Partial<CompanyRow> & Pick<CompanyRow, "id" | "name" | "workspaceId"> | null;
+    } catch (err) {
+      const missing = missingColumnName(err);
+      if (!missing || Object.keys(cols).length <= 4) throw err;
+      cols = omitSqlColumn(cols, missing);
+    }
+  }
+  return null;
+}
+
+/** Write what the live schema will take. Missing columns / overflow skip that field only. */
+async function applyPatchBestEffort(
+  ctx: CoreContext,
+  companyId: string,
+  patch: Record<string, unknown>,
+): Promise<{ wrote: string[]; skipped: string[] }> {
+  const skipped: string[] = [];
+  let pending = { ...patch };
+  for (let i = 0; i < 24 && Object.keys(pending).length; i++) {
+    try {
+      await ctx.db
+        .update(companies)
+        .set({ ...pending, updatedAt: new Date() } as never)
+        .where(eq(companies.id, companyId));
+      return { wrote: Object.keys(pending), skipped };
+    } catch (err) {
+      const missing = missingColumnName(err);
+      if (!missing) break;
+      const keys = jsKeysForSqlColumn(missing).filter((key) => key in pending);
+      if (!keys.length) break;
+      for (const key of keys) {
+        skipped.push(key);
+        delete pending[key];
+      }
+    }
+  }
+
+  const wrote: string[] = [];
+  for (const [key, value] of Object.entries(pending)) {
+    try {
+      await ctx.db
+        .update(companies)
+        .set({ [key]: value, updatedAt: new Date() } as never)
+        .where(eq(companies.id, companyId));
+      wrote.push(key);
+    } catch {
+      skipped.push(key);
+    }
+  }
+  return { wrote, skipped };
 }

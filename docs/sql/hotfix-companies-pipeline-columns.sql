@@ -23,6 +23,11 @@ ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS position text DEFAULT 'a0'
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS next_step_at timestamp with time zone;
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS archived_at timestamp with time zone;
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS source_ref text;
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS arr_usd numeric(14, 2);
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS yoy_growth_pct numeric(8, 2);
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS net_burn_usd numeric(14, 2);
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS cash_usd numeric(14, 2);
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS runway_months integer;
 
 -- ── indexes expected by schema.ts ────────────────────────────────────
 CREATE INDEX IF NOT EXISTS companies_ws_pipeline_idx
@@ -85,6 +90,7 @@ COMMIT;
 -- WHERE table_schema = 'public' AND table_name = 'companies'
 --   AND column_name IN (
 --     'pipeline_id','stage_id','owner_user_id','round_stage','ask_amount',
---     'valuation','priority','position','next_step_at','archived_at','source_ref'
+--     'valuation','priority','position','next_step_at','archived_at','source_ref',
+--     'arr_usd','yoy_growth_pct','net_burn_usd','cash_usd','runway_months'
 --   )
 -- ORDER BY column_name;

@@ -15,6 +15,20 @@ async function main() {
         "or set AUTO_MIGRATE=true / rely on render.yaml preDeployCommand.",
     );
   }
+  // Always add 0009 operating-metric columns. Website Enricher writes them;
+  // a skipped migrate is what left the financials card empty / the run failed.
+  {
+    const { createDb, ensureCompanyOperatingMetrics } = await import("@copyr/db");
+    const db = createDb(config.DATABASE_URL);
+    try {
+      await ensureCompanyOperatingMetrics(db);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[ensure operating metrics] ${msg}`);
+    } finally {
+      await (db as unknown as { $client: { end(): Promise<void> } }).$client.end();
+    }
+  }
   const app = await buildApp();
 
   await app.listen({ port: config.API_PORT, host: "0.0.0.0" });

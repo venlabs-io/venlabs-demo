@@ -168,7 +168,7 @@ export function parseParallelProfile(content: unknown): ParallelCompanyProfile |
     employeeCount: employees,
     latestRound: text(row.latest_round).slice(0, 160),
     askUsd: parseUsd(row.ask_usd),
-    valuationUsd: parseUsd(row.valuation_usd, 1, 10_000_000_000_000),
+    valuationUsd: parseUsd(row.valuation_usd),
     arrUsd: parseUsd(row.arr_usd),
     yoyGrowthPct: numInRange(stripPercent(row.yoy_growth_pct), 0, 5_000),
     netBurnUsd: parseUsd(row.net_burn_usd),
@@ -246,8 +246,11 @@ function stripPercent(value: unknown): unknown {
   return value;
 }
 
+/** Fits companies.ask_amount / arr_usd numeric(14, 2) — 12 digits before the decimal. */
+export const MAX_NUMERIC_USD = 999_999_999_999;
+
 /** Integer USD. Accepts 4200000, "4200000", or "$4.2M". Drops unitless 4.2 so millions are not stored as $4. */
-function parseUsd(value: unknown, min = 1, max = 1_000_000_000_000): number | null {
+function parseUsd(value: unknown, min = 1, max = MAX_NUMERIC_USD): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (!Number.isInteger(value) && Math.abs(value) < 1000) return null;
     const n = Math.round(value);

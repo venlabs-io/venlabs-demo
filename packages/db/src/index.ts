@@ -34,3 +34,4 @@ export function setDefaultDb(db: Database): void {
 
 export { schema };
 export { pgSsl, queryDatabaseUrl } from "./connection.js";
+export { ensureCompanyOperatingMetrics, COMPANY_OPERATING_METRICS_SQL } from "./prepare-target.js";

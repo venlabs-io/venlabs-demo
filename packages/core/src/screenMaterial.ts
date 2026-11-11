@@ -28,6 +28,8 @@ function humanizeEnrichDetail(detail: string | null | undefined): string {
   if (d.startsWith("fetch")) return "the website didn't respond";
   if (d === "PARALLEL_API_KEY is not set") return "company research is not configured";
   if (d.startsWith("Parallel")) return "company research didn't finish";
+  if (/column "[^"]+" does not exist/i.test(d)) return "a field isn't in the database yet, so it was skipped";
+  if (/numeric field overflow/i.test(d)) return "a number was too large to store, so it was skipped";
   return d;
 }
 

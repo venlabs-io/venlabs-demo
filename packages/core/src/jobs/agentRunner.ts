@@ -13,6 +13,7 @@ import { spendCredits } from "../credits.js";
 import { gatherCompanyContext } from "../services/agents.js";
 import { generateKeyBetween } from "../fractional.js";
 import { explainEnrichmentSkip, thesisSkipReason } from "../screenMaterial.js";
+import { isSkippableWriteError } from "../bestEffortSql.js";
 
 /**
  * Executes a queued agent run end-to-end: gathers the company context
@@ -53,7 +54,17 @@ export async function executeAgentRun(
       if (!companyId) throw new Error("Website Enricher requires a company scope");
       steps.push({ step: "parallel_research", status: "running", at: now() });
       const { enrichCompanyFromDomain } = await import("../services/enrichment.js");
-      const result = await enrichCompanyFromDomain(ctx, workspaceId, companyId, { announce: false });
+      let result: { enriched: boolean; detail?: string; domain?: string | null };
+      try {
+        result = await enrichCompanyFromDomain(ctx, workspaceId, companyId, { announce: false });
+      } catch (err) {
+        if (!isSkippableWriteError(err)) throw err;
+        result = {
+          enriched: false,
+          detail: shortQueryError(err),
+          domain: null,
+        };
+      }
       output = {
         enriched: result.enriched,
         detail: result.detail ?? null,
@@ -412,7 +423,7 @@ export async function executeAgentRun(
       });
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = shortQueryError(err);
     await ctx.db
       .update(agentRuns)
       .set({
@@ -491,6 +502,15 @@ export async function scheduleDueAgents(ctx: CoreContext): Promise<number> {
 
 function now(): string {
   return new Date().toISOString();
+}
+
+/** Drizzle puts the SQL in Error.message; Postgres puts the reason on cause. */
+function shortQueryError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err).slice(0, 300);
+  const cause = (err as { cause?: unknown }).cause;
+  const causeMsg = cause instanceof Error ? cause.message : "";
+  const msg = err.message.startsWith("Failed query:") && causeMsg ? causeMsg : err.message;
+  return msg.split("\n")[0]!.slice(0, 300);
 }
 
 async function writeCompanyNote(

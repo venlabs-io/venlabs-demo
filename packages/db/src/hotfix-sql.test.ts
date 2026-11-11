@@ -17,6 +17,11 @@ const mergeColumns = [
   "next_step_at",
   "archived_at",
   "source_ref",
+  "arr_usd",
+  "yoy_growth_pct",
+  "net_burn_usd",
+  "cash_usd",
+  "runway_months",
 ] as const;
 
 const sqlPath = path.resolve(
