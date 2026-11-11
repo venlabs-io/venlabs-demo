@@ -114,6 +114,7 @@ ALTER TABLE "companies" ALTER COLUMN "valuation" TYPE numeric(20, 2);
 ALTER TABLE "companies" ALTER COLUMN "arr_usd" TYPE numeric(20, 2);
 ALTER TABLE "companies" ALTER COLUMN "net_burn_usd" TYPE numeric(20, 2);
 ALTER TABLE "companies" ALTER COLUMN "cash_usd" TYPE numeric(20, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "financials_snapshot" jsonb;
 `.trim();
 
 export async function ensureCompanyOperatingMetrics(db: Database): Promise<void> {

@@ -320,6 +320,8 @@ export const companies = pgTable(
     netBurnUsd: numeric("net_burn_usd", { precision: 20, scale: 2 }),
     cashUsd: numeric("cash_usd", { precision: 20, scale: 2 }),
     runwayMonths: integer("runway_months"),
+    /** Flexible Parallel financials research (facts, periods, citations). */
+    financialsSnapshot: jsonb("financials_snapshot").$type<Record<string, unknown>>(),
     firmInvested: boolean("firm_invested"),
     syndicateStatus: syndicateStatus("syndicate_status"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),

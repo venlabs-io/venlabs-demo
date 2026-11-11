@@ -475,8 +475,15 @@ async function main() {
       },
       {
         workspaceId: wsId, name: "Website Enricher", kind: "custom",
-        description: "Fetches the company website and fills gaps (description, sector, fields) before screening — so manual entries with a domain get a fair score.",
-        instructions: "Fetch https://<domain>, extract title/meta description, infer sector/fields, write only missing values. Best-effort, never clobber human input.",
+        description: "Automatic on company create. Core Parallel research for page metadata: description, sector, location, founding year, team size, round, LinkedIn, and founders. Does not deep-research financials.",
+        instructions: "Research company metadata from public sources via Parallel (core). Fill only empty metadata fields. Never clobber human input. Leave ask, valuation, ARR, burn, cash, and runway for Financials Enricher.",
+        config: {},
+        isSystem: true, createdByUserId: gp.id,
+      },
+      {
+        workspaceId: wsId, name: "Financials Enricher", kind: "custom",
+        description: "On-demand from the Financials card. Deeper Parallel research (pro) for public financials: ask, valuation, revenue/ARR over periods, growth, burn, cash, runway, and other cited figures.",
+        instructions: "Deep-research public financials via Parallel. Store a flexible fact snapshot with periods and sources. Fill empty scalar money fields only; never overwrite human input.",
         config: {},
         isSystem: true, createdByUserId: gp.id,
       },

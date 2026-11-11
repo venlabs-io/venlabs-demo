@@ -152,6 +152,7 @@ export const companyDto = z.object({
   netBurnUsd: z.number().nullable(),
   cashUsd: z.number().nullable(),
   runwayMonths: z.number().int().nullable(),
+  financialsSnapshot: z.record(z.string(), z.unknown()).nullable().optional(),
   firmInvested: z.boolean().nullable(),
   syndicateStatus: syndicateStatusSchema.nullable(),
   submittedAt: z.string().nullable(),

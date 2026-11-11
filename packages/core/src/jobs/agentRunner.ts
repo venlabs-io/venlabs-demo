@@ -49,7 +49,7 @@ export async function executeAgentRun(
   try {
     let output: Record<string, unknown> = {};
 
-    // ── Website Enricher (custom but visible agent) ─────────────────
+    // ── Website Enricher (automatic metadata) ───────────────────────
     if (agent.name === "Website Enricher") {
       if (!companyId) throw new Error("Website Enricher requires a company scope");
       steps.push({ step: "parallel_research", status: "running", at: now() });
@@ -58,8 +58,6 @@ export async function executeAgentRun(
       try {
         result = await enrichCompanyFromDomain(ctx, workspaceId, companyId, { announce: false });
       } catch (err) {
-        // Website Enricher must never fail the agent run over a write/schema miss.
-        // Skip the bad field / report the reason; profile work that already landed stays.
         result = {
           enriched: false,
           detail: shortQueryError(err),
@@ -85,6 +83,37 @@ export async function executeAgentRun(
         : explainEnrichmentSkip(result.domain, result.detail);
       steps.push({
         step: result.enriched ? "enriched" : "skipped",
+        status: "ok",
+        detail: sentence,
+        at: now(),
+      });
+    } else if (agent.name === "Financials Enricher") {
+      if (!companyId) throw new Error("Financials Enricher requires a company scope");
+      steps.push({ step: "parallel_financials", status: "running", at: now() });
+      const { enrichCompanyFinancials } = await import("../services/financialEnrichment.js");
+      let result: { enriched: boolean; detail?: string; domain?: string | null; factCount?: number };
+      try {
+        result = await enrichCompanyFinancials(ctx, workspaceId, companyId, { announce: false });
+      } catch (err) {
+        result = {
+          enriched: false,
+          detail: shortQueryError(err),
+          domain: null,
+          factCount: 0,
+        };
+      }
+      output = {
+        enriched: result.enriched,
+        detail: result.detail ?? null,
+        domain: result.domain ?? null,
+        factCount: result.factCount ?? 0,
+        screened: false,
+      };
+      const sentence = result.enriched
+        ? `Financials researched for ${result.domain ?? "the company"}${result.detail ? ` (${result.detail})` : ""}.`
+        : explainEnrichmentSkip(result.domain, result.detail);
+      steps.push({
+        step: result.enriched ? "financials_enriched" : "skipped",
         status: "ok",
         detail: sentence,
         at: now(),
@@ -579,6 +608,19 @@ function summarizeAgentCompletion(
       const domain = typeof output.domain === "string" && output.domain ? output.domain : "the website";
       const what = typeof output.detail === "string" ? output.detail.replace(/^patched /, "") : "";
       return what ? `Enriched ${domain} (${what}).` : `Enriched ${domain}.`;
+    }
+    return explainEnrichmentSkip(
+      typeof output.domain === "string" ? output.domain : null,
+      typeof output.detail === "string" ? output.detail : null,
+    );
+  }
+  if (agentName === "Financials Enricher") {
+    if (output.enriched) {
+      const n = typeof output.factCount === "number" ? output.factCount : null;
+      const domain = typeof output.domain === "string" && output.domain ? output.domain : "the company";
+      return n != null
+        ? `Financials Enricher found ${n} public fact${n === 1 ? "" : "s"} for ${domain}.`
+        : `Financials Enricher researched ${domain}.`;
     }
     return explainEnrichmentSkip(
       typeof output.domain === "string" ? output.domain : null,

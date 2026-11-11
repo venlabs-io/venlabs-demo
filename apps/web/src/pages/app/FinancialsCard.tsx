@@ -27,11 +27,31 @@ interface Founder {
   isFounder: boolean;
 }
 
+interface FinancialFact {
+  key: string;
+  label: string;
+  value: number | string | null;
+  unit?: string;
+  period?: string;
+  asOf?: string;
+  notes?: string;
+  confidence?: string | null;
+  sources?: Array<{ url: string; excerpt?: string }>;
+}
+
+export interface FinancialsSnapshot {
+  summary?: string;
+  facts?: FinancialFact[];
+  processor?: string;
+  researchedAt?: string;
+}
+
 interface Props {
   companyId: string;
   companyName: string;
   domain: string | null;
   values: Record<MetricKey, number | null>;
+  snapshot: FinancialsSnapshot | null;
   activity: ActivityItem[];
   founders: Founder[];
 }
@@ -43,74 +63,65 @@ function formatValue(value: number, unit: string): string {
   return money(value);
 }
 
-function patchedKeys(activity: ActivityItem[]): Set<string> {
-  const keys = new Set<string>();
-  for (const a of activity) {
-    const fromData = a.data?.patchKeys;
-    if (Array.isArray(fromData)) {
-      for (const k of fromData) if (typeof k === "string") keys.add(k);
-    }
-    const output =
-      a.data?.output && typeof a.data.output === "object" ? (a.data.output as Record<string, unknown>) : null;
-    const detail = typeof output?.detail === "string" ? output.detail : "";
-    const patched = detail.startsWith("patched ") ? detail.slice("patched ".length) : "";
-    if (patched) for (const k of patched.split(",")) keys.add(k.trim());
-    const summaryMatch = a.summary.match(/(?:Researched .+ with Parallel|Enriched [^()]+)\s*\((.+)\)/);
-    if (summaryMatch?.[1]) for (const k of summaryMatch[1].split(",")) keys.add(k.trim());
+function formatFactValue(fact: FinancialFact): string {
+  if (typeof fact.value === "number") {
+    const unit = (fact.unit ?? "").toLowerCase();
+    if (unit === "percent" || unit === "%") return `${fact.value}%`;
+    if (unit === "months" || unit === "mo") return `${fact.value} mo`;
+    if (unit === "usd_per_month") return `${money(fact.value)}/mo`;
+    if (unit === "usd" || unit === "$" || unit === "") return money(fact.value);
+    return String(fact.value);
   }
-  return keys;
+  return fact.value == null ? "—" : String(fact.value);
 }
 
-function isEnricher(a: ActivityItem): boolean {
+function isFinancialsAgent(a: ActivityItem): boolean {
   const name = typeof a.data?.agentName === "string" ? a.data.agentName : "";
   return (
-    name === "Website Enricher" ||
-    a.summary.startsWith("Website Enricher") ||
-    a.summary.startsWith("Enriched ") ||
-    a.summary.startsWith("Parallel researched ") ||
-    /with Parallel/.test(a.summary)
+    name === "Financials Enricher" ||
+    a.summary.startsWith("Financials Enricher") ||
+    a.summary.startsWith("Financials researched")
   );
 }
 
-function enricherState(activity: ActivityItem[]): "pending" | "ok" | "skipped" | "none" {
+function financialsState(activity: ActivityItem[]): "pending" | "ok" | "skipped" | "none" {
   let skipped = false;
   for (const a of activity) {
-    if (!isEnricher(a)) continue;
+    if (!isFinancialsAgent(a)) continue;
     if (a.type === "agent_run.queued" || a.type === "agent_run.running") return "pending";
     const output =
       a.data?.output && typeof a.data.output === "object" ? (a.data.output as Record<string, unknown>) : null;
-    if (
-      output?.enriched === true ||
-      /Researched .+ with Parallel/.test(a.summary) ||
-      /^Enriched /.test(a.summary)
-    ) {
+    if (output?.enriched === true || /^Financials (Enricher found|researched)/i.test(a.summary)) {
       return "ok";
     }
-    if (output?.enriched === false || /skipped|Couldn't enrich/i.test(a.summary)) skipped = true;
+    if (output?.enriched === false || /skipped|Couldn't enrich|no public financials/i.test(a.summary)) {
+      skipped = true;
+    }
   }
   return skipped ? "skipped" : "none";
 }
 
 function skipReason(activity: ActivityItem[]): string | null {
   for (const a of activity) {
-    if (!isEnricher(a)) continue;
+    if (!isFinancialsAgent(a)) continue;
     const output =
       a.data?.output && typeof a.data.output === "object" ? (a.data.output as Record<string, unknown>) : null;
     if (typeof output?.detail === "string" && output.detail) {
       if (output.detail.trim() === "no public financials") {
-        return "Parallel researched this company and found no public ARR, growth, burn, cash, or runway.";
-      }
-      if (/financials research failed/i.test(output.detail)) {
-        return "Financials research failed — profile fields may still have been filled. Re-run Website Enricher.";
+        return "Parallel researched this company and found no public financial figures.";
       }
       return output.detail;
     }
-    if (/Couldn't enrich|skipped|Parallel researched /i.test(a.summary)) return a.summary;
+    if (/Couldn't enrich|skipped|Parallel researched |no public/i.test(a.summary)) return a.summary;
   }
   return null;
 }
 
-function founderAsk(companyName: string, missing: string[], founders: Founder[]): { toName: string; toEmail: string | null; body: string } | null {
+function founderAsk(
+  companyName: string,
+  missing: string[],
+  founders: Founder[],
+): { toName: string; toEmail: string | null; body: string } | null {
   if (!missing.length) return null;
   const founder = founders.find((f) => f.isFounder) ?? founders[0];
   if (!founder) return null;
@@ -127,6 +138,7 @@ export default function FinancialsCard({
   companyName,
   domain,
   values,
+  snapshot,
   activity,
   founders,
 }: Props) {
@@ -136,26 +148,22 @@ export default function FinancialsCard({
     queryKey: ["agents"],
     queryFn: () => api.get<Array<{ id: string; name: string }>>("/agents"),
   });
-  const enricherId = (agentsQ.data ?? []).find((a) => a.name === "Website Enricher")?.id;
+  const financialsId = (agentsQ.data ?? []).find((a) => a.name === "Financials Enricher")?.id;
   const run = useMutation({
-    mutationFn: () => api.post(`/agents/${enricherId}/runs`, { companyId }),
+    mutationFn: () => api.post(`/agents/${financialsId}/runs`, { companyId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["company", companyId] });
       void qc.invalidateQueries({ queryKey: ["activity", companyId] });
     },
   });
 
+  const facts = Array.isArray(snapshot?.facts) ? snapshot!.facts! : [];
   const filled = METRICS.filter((m) => values[m.key] != null);
   const missing = METRICS.filter((m) => values[m.key] == null).map((m) => m.label);
-  const sourceKeys = patchedKeys(activity);
-  const state = enricherState(activity);
+  const state = financialsState(activity);
   const pending = state === "pending" || run.isPending;
   const ask = founderAsk(companyName, missing, founders);
-
-  function sourceFor(key: MetricKey): string {
-    if (sourceKeys.has(key)) return "Website Enricher";
-    return "On file";
-  }
+  const hasResearch = Boolean(snapshot?.researchedAt) || facts.length > 0 || state === "ok";
 
   async function copyAsk() {
     if (!ask) return;
@@ -174,31 +182,36 @@ export default function FinancialsCard({
           </h2>
           <p className="text-[11px] text-paper-500">
             {pending
-              ? "Website Enricher is researching public sources…"
-              : "Shows public figures Parallel finds and leaves gaps where nothing public turned up. Does not overwrite numbers already on file."}
+              ? "Financials Enricher is running a deeper Parallel research pass (often a few minutes)…"
+              : "Headline metrics plus every public figure Parallel finds (by period, with sources). Does not overwrite numbers already on file."}
           </p>
         </div>
         <Button
           type="button"
           size="xs"
-          variant={filled.length ? "outline" : "primary"}
-          disabled={pending || !enricherId || !domain}
+          variant={hasResearch ? "outline" : "primary"}
+          disabled={pending || !financialsId || !domain}
           onClick={() => run.mutate()}
         >
-          {pending ? "Enriching…" : filled.length ? "Re-run enricher" : "Run Website Enricher"}
+          {pending ? "Researching…" : hasResearch ? "Re-run financials" : "Research financials"}
         </Button>
       </header>
 
       {run.isError && (
         <p className="px-3 py-2 text-[12px] text-red-700">
-          {run.error instanceof Error ? run.error.message : "Enricher failed to start."}
+          {run.error instanceof Error ? run.error.message : "Financials Enricher failed to start."}
         </p>
       )}
 
       {!domain && (
         <p className="px-3 py-3 text-[13px] leading-5 text-paper-600">
-          Add a website on this company. The enricher researches the domain and writes ask, valuation, ARR, growth,
-          burn, cash, and runway into this card when public.
+          Add a website on this company. Financials Enricher researches public filings, news, and decks for this card.
+        </p>
+      )}
+
+      {domain && snapshot?.summary && (
+        <p className="border-b border-paper-900/[0.08] px-3 py-2 text-[12px] leading-5 text-paper-700">
+          {snapshot.summary}
         </p>
       )}
 
@@ -209,7 +222,7 @@ export default function FinancialsCard({
               <tr className="border-b border-paper-900/[0.1] bg-paper-50 text-left text-[10px] font-medium text-paper-500">
                 <th className="whitespace-nowrap px-2 py-1.5 font-medium">Metric</th>
                 <th className="num whitespace-nowrap px-2 py-1.5 text-right font-medium">Value</th>
-                <th className="whitespace-nowrap px-2 py-1.5 font-medium">Unit</th>
+                <th className="whitespace-nowrap px-2 py-1.5 font-medium">Period</th>
                 <th className="whitespace-nowrap px-2 py-1.5 font-medium">Source</th>
               </tr>
             </thead>
@@ -222,9 +235,44 @@ export default function FinancialsCard({
                     <td className="num whitespace-nowrap px-2 py-1.5 text-right font-medium text-paper-900">
                       {value == null ? "—" : formatValue(value, m.unit)}
                     </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-paper-500">{m.unit}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-paper-500">—</td>
                     <td className="whitespace-nowrap px-2 py-1.5 text-[11px] text-paper-600">
-                      {value == null ? "—" : sourceFor(m.key)}
+                      {value == null ? "—" : "On file"}
+                    </td>
+                  </tr>
+                );
+              })}
+              {facts.map((fact, i) => {
+                const src = fact.sources?.[0];
+                return (
+                  <tr key={`${fact.key}-${fact.period ?? ""}-${i}`} className="border-b border-paper-900/[0.06] align-top">
+                    <th className="px-2 py-1.5 text-left font-medium text-paper-900">
+                      {fact.label}
+                      {fact.notes ? (
+                        <span className="mt-0.5 block text-[10px] font-normal text-paper-500">{fact.notes}</span>
+                      ) : null}
+                    </th>
+                    <td className="num whitespace-nowrap px-2 py-1.5 text-right font-medium text-paper-900">
+                      {formatFactValue(fact)}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-paper-500">
+                      {fact.period || fact.asOf || "—"}
+                    </td>
+                    <td className="px-2 py-1.5 text-[11px] text-paper-600">
+                      {src?.url ? (
+                        <a
+                          href={src.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-ink underline-offset-2 hover:underline"
+                          title={src.excerpt || src.url}
+                        >
+                          {fact.confidence ? `${fact.confidence} · ` : ""}
+                          source
+                        </a>
+                      ) : (
+                        "Financials Enricher"
+                      )}
                     </td>
                   </tr>
                 );
@@ -237,23 +285,17 @@ export default function FinancialsCard({
       {domain && missing.length > 0 && state !== "pending" && (
         <p className="border-t border-paper-900/[0.08] px-3 py-2 text-[12px] leading-4 text-paper-600">
           {state === "skipped"
-            ? skipReason(activity) ?? "Enrichment did not fill these rows."
-            : state === "ok"
+            ? skipReason(activity) ?? "Financials research did not fill headline metrics."
+            : hasResearch
               ? (() => {
-                  const detail = skipReason(activity) ?? "";
                   const gap = missing.join(", ").replace(/, ([^,]*)$/, ", and $1");
                   const have = filled.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, ", and $1");
-                  if (/financials research failed/i.test(detail)) {
-                    return `Website Enricher filled what it could, but the operating-metrics research pass failed. Gaps left: ${gap}.`;
+                  if (filled.length || facts.length) {
+                    return `${have ? `Headline on file: ${have}. ` : ""}${facts.length ? `${facts.length} additional public fact${facts.length === 1 ? "" : "s"} listed. ` : ""}Still missing ${gap}.`;
                   }
-                  if (filled.length) {
-                    return `On file from public sources: ${have}. Still missing ${gap}.`;
-                  }
-                  return `Website Enricher ran and found no public figures for this card. Gaps: ${gap}.`;
+                  return `Financials Enricher ran and found no public figures for the headline rows. Gaps: ${gap}.`;
                 })()
-              : filled.length > 0
-                ? `On file: ${filled.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, ", and $1")}. Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")}.`
-                : `Empty until Website Enricher runs${domain ? ` on ${domain}` : ""}.`}
+              : `Empty until you run Financials Enricher${domain ? ` on ${domain}` : ""}. Automatic Website Enricher only fills company metadata.`}
         </p>
       )}
 

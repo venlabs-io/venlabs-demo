@@ -10,7 +10,7 @@ export interface ParallelFounder {
   title: string;
 }
 
-/** Facts the company page actually shows. */
+/** Metadata the automatic Website Enricher fills (core processor). */
 export interface ParallelCompanyProfile {
   description: string;
   sector: string;
@@ -18,6 +18,26 @@ export interface ParallelCompanyProfile {
   foundedYear: number | null;
   employeeCount: number | null;
   latestRound: string;
+  linkedinUrl: string;
+  founders: ParallelFounder[];
+}
+
+/** One public financial fact from the dedicated Financials Enricher (pro+). */
+export interface ParallelFinancialFact {
+  key: string;
+  label: string;
+  value: number | string | null;
+  unit: string;
+  period: string;
+  asOf: string;
+  notes: string;
+  confidence: string | null;
+  sources: Array<{ url: string; excerpt: string }>;
+}
+
+export interface ParallelFinancialsResearch {
+  summary: string;
+  facts: ParallelFinancialFact[];
   askUsd: number | null;
   valuationUsd: number | null;
   arrUsd: number | null;
@@ -25,11 +45,11 @@ export interface ParallelCompanyProfile {
   netBurnUsd: number | null;
   cashUsd: number | null;
   runwayMonths: number | null;
-  linkedinUrl: string;
-  founders: ParallelFounder[];
+  processor: string;
+  researchedAt: string;
 }
 
-/** Core is reliable up to ~10 output fields. Profile and financials are separate runs. */
+/** Core (~10 fields): company metadata only. Money deep-dive is a separate agent. */
 const PROFILE_OUTPUT_SCHEMA = {
   type: "json",
   json_schema: {
@@ -42,8 +62,6 @@ const PROFILE_OUTPUT_SCHEMA = {
       "founded_year",
       "employee_count",
       "latest_round",
-      "ask_usd",
-      "valuation_usd",
       "linkedin_url",
       "founders",
     ],
@@ -73,15 +91,6 @@ const PROFILE_OUTPUT_SCHEMA = {
         description:
           "Latest known round in plain language, such as Seed or $2.3B Series D. Empty string if unknown. Do not guess.",
       },
-      ask_usd: {
-        type: ["integer", "null"],
-        description:
-          "Amount they are raising now, in USD, only when a current fundraise is stated. Null if unknown. Do not reuse a past round size.",
-      },
-      valuation_usd: {
-        type: ["integer", "null"],
-        description: "Last known valuation in USD, or null if unknown.",
-      },
       linkedin_url: {
         type: "string",
         description: "Company LinkedIn URL, or empty string if unknown.",
@@ -103,35 +112,98 @@ const PROFILE_OUTPUT_SCHEMA = {
   },
 };
 
-const FINANCIALS_OUTPUT_SCHEMA = {
+/** Pro: flexible facts + convenience scalars. Citations come back on Parallel basis. */
+const FINANCIALS_DEEP_OUTPUT_SCHEMA = {
   type: "json",
   json_schema: {
     type: "object",
     additionalProperties: false,
-    required: ["arr_usd", "yoy_growth_pct", "net_burn_usd", "cash_usd", "runway_months"],
+    required: [
+      "summary",
+      "facts",
+      "ask_usd",
+      "valuation_usd",
+      "arr_usd",
+      "yoy_growth_pct",
+      "net_burn_usd",
+      "cash_usd",
+      "runway_months",
+    ],
     properties: {
+      summary: {
+        type: "string",
+        description:
+          "2-4 sentences on the company's public financial posture: revenue scale, growth, capitalization, and what is unknown.",
+      },
+      facts: {
+        type: "array",
+        description:
+          "Every material public financial figure you can find: revenue by year, ARR, gross margin, EBITDA, net income, cash, burn, runway, raise sizes, valuations, backlog, bookings, etc. Include multiple years when available. Empty array only if nothing public exists. Do not guess.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["key", "label", "value_usd", "value_text", "unit", "period", "as_of", "notes"],
+          properties: {
+            key: {
+              type: "string",
+              description: "Stable snake_case id such as revenue, arr, cash, valuation, series_b_raise.",
+            },
+            label: { type: "string", description: "Human label, e.g. Revenue or Cash on hand." },
+            value_usd: {
+              type: ["integer", "null"],
+              description: "Numeric USD amount when the fact is money; otherwise null.",
+            },
+            value_text: {
+              type: "string",
+              description: "Non-money value (e.g. 18% margin) or empty string when value_usd is set.",
+            },
+            unit: {
+              type: "string",
+              description: "usd, usd_per_month, percent, months, or multiple.",
+            },
+            period: {
+              type: "string",
+              description: "FY2024, 2023, TTM, Q2 2025, or empty if not time-bound.",
+            },
+            as_of: {
+              type: "string",
+              description: "ISO date or month the figure refers to, or empty.",
+            },
+            notes: {
+              type: "string",
+              description: "Caveat in one short sentence, or empty.",
+            },
+          },
+        },
+      },
+      ask_usd: {
+        type: ["integer", "null"],
+        description: "Current raise ask in USD, or null.",
+      },
+      valuation_usd: {
+        type: ["integer", "null"],
+        description: "Last known valuation in USD, or null.",
+      },
       arr_usd: {
         type: ["integer", "null"],
         description:
-          "Best public annual revenue figure as an integer USD amount (4200000, not 4.2). Prefer ARR for SaaS; otherwise use publicly stated annual revenue / run-rate (e.g. Starlink revenue). Search the company site, news, interviews, fundraising coverage, and company databases. Null only if no public figure exists. Do not guess.",
+          "Best public ARR or annual revenue / run-rate in USD. Null if unknown.",
       },
       yoy_growth_pct: {
         type: ["number", "null"],
-        description:
-          "Year-over-year revenue growth as a percent (180 for 180%). Search the same public sources. Null if unknown. Do not convert from a multiple.",
+        description: "YoY revenue growth percent, or null.",
       },
       net_burn_usd: {
         type: ["integer", "null"],
-        description:
-          "Net burn in USD per month as an integer (250000, not 0.25). Search public sources. Null if unknown. Do not guess.",
+        description: "Net burn USD per month, or null.",
       },
       cash_usd: {
         type: ["integer", "null"],
-        description: "Cash on hand in USD as an integer. Search public sources. Null if unknown.",
+        description: "Cash on hand USD, or null.",
       },
       runway_months: {
         type: ["integer", "null"],
-        description: "Runway in months. Search public sources. Null if unknown.",
+        description: "Runway in months, or null.",
       },
     },
   },
@@ -167,13 +239,6 @@ export function parseParallelProfile(content: unknown): ParallelCompanyProfile |
     foundedYear: year,
     employeeCount: employees,
     latestRound: text(row.latest_round).slice(0, 160),
-    askUsd: parseUsd(row.ask_usd),
-    valuationUsd: parseUsd(row.valuation_usd),
-    arrUsd: parseUsd(row.arr_usd),
-    yoyGrowthPct: numInRange(stripPercent(row.yoy_growth_pct), 0, 5_000),
-    netBurnUsd: parseUsd(row.net_burn_usd),
-    cashUsd: parseUsd(row.cash_usd),
-    runwayMonths: intInRange(row.runway_months, 1, 240),
     linkedinUrl: cleanHttpUrl(row.linkedin_url),
     founders: parseFounders(row.founders),
   };
@@ -185,13 +250,6 @@ export function parseParallelProfile(content: unknown): ParallelCompanyProfile |
     profile.linkedinUrl ||
     profile.foundedYear != null ||
     profile.employeeCount != null ||
-    profile.askUsd != null ||
-    profile.valuationUsd != null ||
-    profile.arrUsd != null ||
-    profile.yoyGrowthPct != null ||
-    profile.netBurnUsd != null ||
-    profile.cashUsd != null ||
-    profile.runwayMonths != null ||
     profile.founders.length > 0;
   if (!hasFact) return null;
   return profile;
@@ -328,68 +386,143 @@ function unwrapJsonObject(content: unknown): Record<string, unknown> | null {
   return obj;
 }
 
-export type CompanyResearch = {
-  profile: ParallelCompanyProfile;
-  /** Financials Parallel pass outcome — never pretend a failed pass was “no public figures”. */
-  financials: { status: "ok" | "empty" | "error"; error?: string };
-};
-
-export async function researchCompany(
+/** Automatic Website Enricher — core processor, metadata only. */
+export async function researchCompanyProfile(
   input: { name: string; domain: string },
-): Promise<CompanyResearch | { error: string }> {
+): Promise<{ profile: ParallelCompanyProfile } | { error: string }> {
   const apiKey = parallelApiKey();
   if (!apiKey) return { error: "PARALLEL_API_KEY is not set" };
-
   const processor = process.env.PARALLEL_PROCESSOR?.trim() || "core";
-  const payload = { company_name: input.name, company_website: input.domain };
-  const [profileResult, financialsResult] = await Promise.all([
-    runParallelTask(apiKey, processor, payload, PROFILE_OUTPUT_SCHEMA),
-    runParallelTask(apiKey, processor, payload, FINANCIALS_OUTPUT_SCHEMA),
-  ]);
-  if ("error" in profileResult && "error" in financialsResult) {
-    return { error: profileResult.error };
+  const result = await runParallelTask(
+    apiKey,
+    processor,
+    { company_name: input.name, company_website: input.domain },
+    PROFILE_OUTPUT_SCHEMA,
+    3 * 60_000,
+  );
+  if ("error" in result) return { error: result.error };
+  const profile = parseParallelProfile(result.content);
+  if (!profile) return { error: "Parallel returned no company profile" };
+  return { profile };
+}
+
+/** Financials card button — pro (or PARALLEL_FINANCIALS_PROCESSOR), flexible facts + scalars. */
+export async function researchCompanyFinancials(
+  input: { name: string; domain: string },
+): Promise<{ research: ParallelFinancialsResearch; basis: unknown } | { error: string }> {
+  const apiKey = parallelApiKey();
+  if (!apiKey) return { error: "PARALLEL_API_KEY is not set" };
+  const processor = process.env.PARALLEL_FINANCIALS_PROCESSOR?.trim() || "pro";
+  const result = await runParallelTask(
+    apiKey,
+    processor,
+    { company_name: input.name, company_website: input.domain },
+    FINANCIALS_DEEP_OUTPUT_SCHEMA,
+    12 * 60_000,
+  );
+  if ("error" in result) return { error: result.error };
+  const research = parseParallelFinancialsDeep(result.content, processor);
+  if (!research) return { error: "Parallel financials response was unreadable" };
+  return { research, basis: result.basis ?? null };
+}
+
+/** @deprecated use researchCompanyProfile — kept for any stray imports */
+export async function researchCompany(
+  input: { name: string; domain: string },
+): Promise<{ profile: ParallelCompanyProfile; financials: { status: "ok" | "empty" | "error"; error?: string } } | { error: string }> {
+  const out = await researchCompanyProfile(input);
+  if ("error" in out) return out;
+  return { profile: out.profile, financials: { status: "empty" } };
+}
+
+export function parseParallelFinancialsDeep(
+  content: unknown,
+  processor: string,
+): ParallelFinancialsResearch | null {
+  const row = unwrapJsonObject(content);
+  if (!row) return null;
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const factsRaw = Array.isArray(row.facts) ? row.facts : [];
+  const facts: ParallelFinancialFact[] = [];
+  for (const item of factsRaw) {
+    if (!item || typeof item !== "object") continue;
+    const f = item as Record<string, unknown>;
+    const key = text(f.key).slice(0, 80).toLowerCase().replace(/\s+/g, "_");
+    if (!key) continue;
+    const valueUsd = parseUsd(f.value_usd);
+    const valueText = text(f.value_text).slice(0, 120);
+    const value: number | string | null = valueUsd ?? (valueText || null);
+    if (value == null) continue;
+    facts.push({
+      key,
+      label: text(f.label).slice(0, 120) || key,
+      value,
+      unit: text(f.unit).slice(0, 40) || (valueUsd != null ? "usd" : ""),
+      period: text(f.period).slice(0, 40),
+      asOf: text(f.as_of).slice(0, 40),
+      notes: text(f.notes).slice(0, 240),
+      confidence: null,
+      sources: [],
+    });
+    if (facts.length >= 40) break;
   }
-
-  const profile = "content" in profileResult ? parseParallelProfile(profileResult.content) : null;
-
-  let financialsStatus: CompanyResearch["financials"] = { status: "empty" };
-  let financials: ReturnType<typeof parseParallelFinancials> = null;
-  if ("error" in financialsResult) {
-    financialsStatus = { status: "error", error: financialsResult.error };
-  } else {
-    financials = parseParallelFinancials(financialsResult.content);
-    if (!financials) {
-      financialsStatus = { status: "error", error: "Parallel financials response was unreadable" };
-    } else {
-      const any =
-        financials.arrUsd != null ||
-        financials.yoyGrowthPct != null ||
-        financials.netBurnUsd != null ||
-        financials.cashUsd != null ||
-        financials.runwayMonths != null;
-      financialsStatus = { status: any ? "ok" : "empty" };
-    }
-  }
-
-  if (!profile && !financials) return { error: "Parallel returned no company profile" };
-  const merged: ParallelCompanyProfile = {
-    description: profile?.description ?? "",
-    sector: profile?.sector ?? "",
-    location: profile?.location ?? "",
-    foundedYear: profile?.foundedYear ?? null,
-    employeeCount: profile?.employeeCount ?? null,
-    latestRound: profile?.latestRound ?? "",
-    askUsd: profile?.askUsd ?? null,
-    valuationUsd: profile?.valuationUsd ?? null,
-    arrUsd: financials?.arrUsd ?? profile?.arrUsd ?? null,
-    yoyGrowthPct: financials?.yoyGrowthPct ?? profile?.yoyGrowthPct ?? null,
-    netBurnUsd: financials?.netBurnUsd ?? profile?.netBurnUsd ?? null,
-    cashUsd: financials?.cashUsd ?? profile?.cashUsd ?? null,
-    runwayMonths: financials?.runwayMonths ?? profile?.runwayMonths ?? null,
-    linkedinUrl: profile?.linkedinUrl ?? "",
-    founders: profile?.founders ?? [],
+  return {
+    summary: text(row.summary).slice(0, 2000),
+    facts,
+    askUsd: parseUsd(row.ask_usd),
+    valuationUsd: parseUsd(row.valuation_usd),
+    arrUsd: parseUsd(row.arr_usd),
+    yoyGrowthPct: numInRange(stripPercent(row.yoy_growth_pct), 0, 5_000),
+    netBurnUsd: parseUsd(row.net_burn_usd),
+    cashUsd: parseUsd(row.cash_usd),
+    runwayMonths: intInRange(row.runway_months, 1, 240),
+    processor,
+    researchedAt: new Date().toISOString(),
   };
-  return { profile: merged, financials: financialsStatus };
+}
+
+/** Attach Parallel FieldBasis citations onto facts by key / field path. */
+export function attachFinancialBasis(
+  research: ParallelFinancialsResearch,
+  basis: unknown,
+): ParallelFinancialsResearch {
+  if (!Array.isArray(basis)) return research;
+  const byField = new Map<string, { confidence: string | null; sources: Array<{ url: string; excerpt: string }> }>();
+  for (const entry of basis) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as Record<string, unknown>;
+    const field = typeof row.field === "string" ? row.field : "";
+    if (!field) continue;
+    const confidence = typeof row.confidence === "string" ? row.confidence : null;
+    const sources: Array<{ url: string; excerpt: string }> = [];
+    if (Array.isArray(row.citations)) {
+      for (const c of row.citations) {
+        if (!c || typeof c !== "object") continue;
+        const cite = c as Record<string, unknown>;
+        const url = typeof cite.url === "string" ? cite.url.trim().slice(0, 500) : "";
+        if (!url) continue;
+        const excerpts = Array.isArray(cite.excerpts)
+          ? cite.excerpts.filter((e): e is string => typeof e === "string")
+          : [];
+        sources.push({ url, excerpt: (excerpts[0] ?? "").slice(0, 400) });
+        if (sources.length >= 4) break;
+      }
+    }
+    byField.set(field, { confidence, sources });
+  }
+  const facts = research.facts.map((fact, i) => {
+    const hit =
+      byField.get(`facts.${i}`) ||
+      byField.get(fact.key) ||
+      byField.get(`facts`);
+    if (!hit) return fact;
+    return {
+      ...fact,
+      confidence: hit.confidence,
+      sources: hit.sources.length ? hit.sources : fact.sources,
+    };
+  });
+  return { ...research, facts };
 }
 
 async function runParallelTask(
@@ -397,7 +530,8 @@ async function runParallelTask(
   processor: string,
   payload: { company_name: string; company_website: string },
   outputSchema: unknown,
-): Promise<{ content: unknown } | { error: string }> {
+  deadlineMs: number,
+): Promise<{ content: unknown; basis?: unknown } | { error: string }> {
   let runId: string;
   try {
     const created = await parallelFetch(apiKey, PARALLEL_API, {
@@ -416,7 +550,7 @@ async function runParallelTask(
   }
 
   // A 408 here means the run is still going, not that research failed.
-  const deadline = Date.now() + 3 * 60_000;
+  const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
     try {
       const result = await parallelFetch(apiKey, `${PARALLEL_API}/${runId}/result?timeout=45`, {
@@ -428,7 +562,11 @@ async function runParallelTask(
         output && typeof output === "object" && "content" in output
           ? (output as { content?: unknown }).content
           : output;
-      return { content };
+      const basis =
+        output && typeof output === "object" && "basis" in output
+          ? (output as { basis?: unknown }).basis
+          : undefined;
+      return { content, basis };
     } catch (err) {
       if (err instanceof ParallelStillActive) {
         await sleep(2_000);

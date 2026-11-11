@@ -95,9 +95,19 @@ export async function ensureSystemAgents(ctx: CoreContext, workspaceId: string):
       name: "Website Enricher",
       kind: "custom" as const,
       description:
-        "Researches the company with Parallel and fills the empty facts on the company page: what they do, sector, location, founding year, team size, round, ask, valuation, ARR, growth, burn, cash, runway, LinkedIn, and founders.",
+        "Automatic on company create. Core Parallel research for page metadata: description, sector, location, founding year, team size, round, LinkedIn, and founders. Does not deep-research financials.",
       instructions:
-        "Research the company from public sources via Parallel. Fill only empty company-page fields. Never clobber human input.",
+        "Research company metadata from public sources via Parallel (core). Fill only empty metadata fields. Never clobber human input. Leave ask, valuation, ARR, burn, cash, and runway for Financials Enricher.",
+      config: {},
+      isSystem: true,
+    },
+    {
+      name: "Financials Enricher",
+      kind: "custom" as const,
+      description:
+        "On-demand from the Financials card. Deeper Parallel research (pro) for public financials: ask, valuation, revenue/ARR over periods, growth, burn, cash, runway, and other cited figures.",
+      instructions:
+        "Deep-research public financials via Parallel. Store a flexible fact snapshot with periods and sources. Fill empty scalar money fields only; never overwrite human input.",
       config: {},
       isSystem: true,
     },
@@ -130,12 +140,14 @@ export async function ensureSystemAgents(ctx: CoreContext, workspaceId: string):
     },
   ];
 
-  const enricherCopy = wanted.find((w) => w.name === "Website Enricher");
-  if (enricherCopy && have.has(enricherCopy.name)) {
-    await ctx.db
-      .update(agents)
-      .set({ description: enricherCopy.description, instructions: enricherCopy.instructions })
-      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.name, enricherCopy.name)));
+  for (const name of ["Website Enricher", "Financials Enricher"] as const) {
+    const copy = wanted.find((w) => w.name === name);
+    if (copy && have.has(copy.name)) {
+      await ctx.db
+        .update(agents)
+        .set({ description: copy.description, instructions: copy.instructions })
+        .where(and(eq(agents.workspaceId, workspaceId), eq(agents.name, copy.name)));
+    }
   }
 
   for (const w of wanted) {

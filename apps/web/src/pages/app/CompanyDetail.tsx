@@ -10,7 +10,7 @@ import {
   IconArrowUpRight, IconBot, IconDoc, IconSpark, IconUser,
 } from "../../components/icons";
 import { isScreenTag, parseScreenTag, stripScreenTags, upsertScreenTag, type ScreenRec } from "../../lib/screenTag";
-import FinancialsCard from "./FinancialsCard";
+import FinancialsCard, { type FinancialsSnapshot } from "./FinancialsCard";
 
 function ScreenBadge({
   recommendation,
@@ -474,6 +474,7 @@ export default function CompanyDetail() {
           cashUsd: c.cashUsd,
           runwayMonths: c.runwayMonths,
         }}
+        snapshot={(c.financialsSnapshot as FinancialsSnapshot | null | undefined) ?? null}
         activity={activityQ.data?.items ?? []}
         founders={contactsQ.data ?? []}
       />

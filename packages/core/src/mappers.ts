@@ -101,6 +101,10 @@ export function mapCompany(
     netBurnUsd: row.netBurnUsd == null ? null : Number(row.netBurnUsd),
     cashUsd: row.cashUsd == null ? null : Number(row.cashUsd),
     runwayMonths: row.runwayMonths ?? null,
+    financialsSnapshot:
+      row.financialsSnapshot && typeof row.financialsSnapshot === "object"
+        ? (row.financialsSnapshot as Record<string, unknown>)
+        : null,
     ...syndicateOf(row, people),
     priority: row.priority,
     position: row.position,

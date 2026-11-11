@@ -4,7 +4,7 @@ import type { CoreContext, Session } from "../context.js";
 import { logActivity } from "../activity.js";
 import { parseRoundLabel } from "../roundLabel.js";
 import { isPlaceholderCopy } from "../screenMaterial.js";
-import { researchCompany, type ParallelCompanyProfile } from "./parallel.js";
+import { researchCompanyProfile, type ParallelCompanyProfile } from "./parallel.js";
 import { jsKeysForSqlColumn, missingColumnName, omitSqlColumn } from "../bestEffortSql.js";
 
 type CompanyRow = typeof companies.$inferSelect;
@@ -20,10 +20,9 @@ export async function enrichCompanyFromDomain(
   if (!company) return { enriched: false, detail: "company not found" };
   if (!company.domain) return { enriched: false, detail: "no domain", domain: null };
 
-  const researched = await researchCompany({ name: company.name, domain: company.domain });
+  const researched = await researchCompanyProfile({ name: company.name, domain: company.domain });
   if ("error" in researched) return { enriched: false, detail: researched.error, domain: company.domain };
   const profile = researched.profile;
-  const financialsStatus = researched.financials;
 
   const desc = profile.description;
   const textBlob = [
@@ -56,7 +55,6 @@ export async function enrichCompanyFromDomain(
   }
 
   const profilePatch: Record<string, unknown> = {};
-  const metricsPatch: Record<string, unknown> = {};
   const descriptionMissing = !company.description || isPlaceholderCopy(company.description);
   if (descriptionMissing && desc) profilePatch.description = desc.slice(0, 1000);
   const sector = profile.sector || inferredSector;
@@ -72,26 +70,11 @@ export async function enrichCompanyFromDomain(
     const parsed = parseRoundLabel(profile.latestRound);
     if (parsed.roundStage) profilePatch.roundStage = parsed.roundStage;
   }
-  if (company.askAmount == null && profile.askUsd != null) profilePatch.askAmount = String(profile.askUsd);
-  if (company.valuation == null && profile.valuationUsd != null) {
-    profilePatch.valuation = String(profile.valuationUsd);
-  }
-  if (company.arrUsd == null && profile.arrUsd != null) metricsPatch.arrUsd = String(profile.arrUsd);
-  if (company.yoyGrowthPct == null && profile.yoyGrowthPct != null) {
-    metricsPatch.yoyGrowthPct = String(profile.yoyGrowthPct);
-  }
-  if (company.netBurnUsd == null && profile.netBurnUsd != null) {
-    metricsPatch.netBurnUsd = String(profile.netBurnUsd);
-  }
-  if (company.cashUsd == null && profile.cashUsd != null) metricsPatch.cashUsd = String(profile.cashUsd);
-  if (company.runwayMonths == null && profile.runwayMonths != null) {
-    metricsPatch.runwayMonths = profile.runwayMonths;
-  }
+  // Ask / valuation / ops metrics belong to Financials Enricher (card button), not this pass.
 
   const foundersAdded = await fillFounders(ctx, workspaceId, companyId, profile);
 
-  const patch: Record<string, unknown> = { ...profilePatch, ...metricsPatch };
-  const { wrote, skipped } = await applyPatchBestEffort(ctx, companyId, patch);
+  const { wrote, skipped } = await applyPatchBestEffort(ctx, companyId, profilePatch);
   let updated = wrote.length > 0;
 
   if (Object.keys(inferredFields).length) {
@@ -125,29 +108,8 @@ export async function enrichCompanyFromDomain(
 
   if (foundersAdded) updated = true;
 
-  const metricKeys = ["arrUsd", "yoyGrowthPct", "netBurnUsd", "cashUsd", "runwayMonths"] as const;
-  const wroteMetrics = wrote.filter((k) => (metricKeys as readonly string[]).includes(k));
-  const skippedMetrics = skipped.filter((k) => (metricKeys as readonly string[]).includes(k));
-
   if (!updated) {
-    if (financialsStatus.status === "error") {
-      return {
-        enriched: false,
-        detail: `financials research failed: ${financialsStatus.error ?? "unknown"}`,
-        domain: company.domain,
-      };
-    }
-    const financialsEmpty =
-      company.arrUsd == null &&
-      company.yoyGrowthPct == null &&
-      company.netBurnUsd == null &&
-      company.cashUsd == null &&
-      company.runwayMonths == null;
-    return {
-      enriched: false,
-      detail: financialsEmpty ? "no public financials" : "nothing to fill",
-      domain: company.domain,
-    };
+    return { enriched: false, detail: "nothing to fill", domain: company.domain };
   }
 
   if (opts.announce !== false) await logActivity(ctx, ctx.db, {
@@ -163,22 +125,15 @@ export async function enrichCompanyFromDomain(
       domain: company.domain,
       patchKeys: wrote,
       skippedKeys: skipped,
-      financialsStatus: financialsStatus.status,
-      financialsError: financialsStatus.error ?? null,
       inferredFields: Object.keys(inferredFields),
       foundersAdded,
     },
   });
 
   const wroteList = [...wrote, foundersAdded ? "founders" : ""].filter(Boolean);
-  let detail = `patched ${wroteList.join(",")}`;
-  if (wroteMetrics.length === 0 && financialsStatus.status === "error") {
-    detail += `; financials research failed: ${financialsStatus.error ?? "unknown"}`;
-  } else if (wroteMetrics.length === 0 && financialsStatus.status === "empty") {
-    detail += "; no public financials";
-  } else if (skippedMetrics.length) {
-    detail += `; skipped ${skippedMetrics.join(",")}`;
-  }
+  const detail = skipped.length
+    ? `patched ${wroteList.join(",")}; skipped ${skipped.join(",")}`
+    : `patched ${wroteList.join(",")}`;
   return { enriched: true, detail, domain: company.domain };
 }
 
@@ -243,7 +198,7 @@ async function loadCompanyBestEffort(
 }
 
 /** Write what the live schema will take. Missing columns / overflow skip that field only. Never throws. */
-async function applyPatchBestEffort(
+export async function applyPatchBestEffort(
   ctx: CoreContext,
   companyId: string,
   patch: Record<string, unknown>,

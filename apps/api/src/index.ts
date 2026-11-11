@@ -15,8 +15,8 @@ async function main() {
         "or set AUTO_MIGRATE=true / rely on render.yaml preDeployCommand.",
     );
   }
-  // Always add 0009 operating-metric columns. Website Enricher writes them;
-  // a skipped migrate is what left the financials card empty / the run failed.
+  // Always add 0009–0011 money + financials_snapshot columns. Financials Enricher
+  // writes them; a skipped migrate is what left the card empty / the run failed.
   {
     const { createDb, ensureCompanyOperatingMetrics } = await import("@copyr/db");
     const db = createDb(config.DATABASE_URL);
