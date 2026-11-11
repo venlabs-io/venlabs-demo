@@ -246,8 +246,8 @@ function stripPercent(value: unknown): unknown {
   return value;
 }
 
-/** Fits companies.ask_amount / arr_usd numeric(14, 2) — 12 digits before the decimal. */
-export const MAX_NUMERIC_USD = 999_999_999_999;
+/** Fits companies money columns numeric(20, 2) and JS safe integers. */
+export const MAX_NUMERIC_USD = 99_999_999_999_999;
 
 /**
  * Integer USD. Accepts 4200000, "4200000", "$4.2M", "4.2 million".

@@ -14,7 +14,7 @@ export type Id = z.infer<typeof idSchema>;
 
 export const isoDateTime = z.string().datetime({ offset: true }).or(z.string());
 export const moneySchema = z.number().nonnegative();
-/** Money is transported as number (dollars); stored numeric(14,2). */
+/** Money is transported as number (dollars); stored numeric(20,2). */
 export const nullableMoney = moneySchema.nullable().optional();
 
 export const paginationSchema = z.object({

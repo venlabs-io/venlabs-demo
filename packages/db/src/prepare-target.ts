@@ -102,13 +102,18 @@ function quoteIdent(name: string): string {
   return `"${name}"`;
 }
 
-/** Columns 0009 adds. Safe to re-run. Covers Render when AUTO_MIGRATE/preDeploy never applied 0009. */
+/** Columns 0009 adds + 0010 widens. Safe to re-run when Render skips migrate. */
 export const COMPANY_OPERATING_METRICS_SQL = `
-ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "arr_usd" numeric(14, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "arr_usd" numeric(20, 2);
 ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "yoy_growth_pct" numeric(8, 2);
-ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "net_burn_usd" numeric(14, 2);
-ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "cash_usd" numeric(14, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "net_burn_usd" numeric(20, 2);
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "cash_usd" numeric(20, 2);
 ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "runway_months" integer;
+ALTER TABLE "companies" ALTER COLUMN "ask_amount" TYPE numeric(20, 2);
+ALTER TABLE "companies" ALTER COLUMN "valuation" TYPE numeric(20, 2);
+ALTER TABLE "companies" ALTER COLUMN "arr_usd" TYPE numeric(20, 2);
+ALTER TABLE "companies" ALTER COLUMN "net_burn_usd" TYPE numeric(20, 2);
+ALTER TABLE "companies" ALTER COLUMN "cash_usd" TYPE numeric(20, 2);
 `.trim();
 
 export async function ensureCompanyOperatingMetrics(db: Database): Promise<void> {

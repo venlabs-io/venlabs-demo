@@ -23,11 +23,16 @@ ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS position text DEFAULT 'a0'
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS next_step_at timestamp with time zone;
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS archived_at timestamp with time zone;
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS source_ref text;
-ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS arr_usd numeric(14, 2);
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS arr_usd numeric(20, 2);
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS yoy_growth_pct numeric(8, 2);
-ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS net_burn_usd numeric(14, 2);
-ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS cash_usd numeric(14, 2);
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS net_burn_usd numeric(20, 2);
+ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS cash_usd numeric(20, 2);
 ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS runway_months integer;
+ALTER TABLE public.companies ALTER COLUMN ask_amount TYPE numeric(20, 2);
+ALTER TABLE public.companies ALTER COLUMN valuation TYPE numeric(20, 2);
+ALTER TABLE public.companies ALTER COLUMN arr_usd TYPE numeric(20, 2);
+ALTER TABLE public.companies ALTER COLUMN net_burn_usd TYPE numeric(20, 2);
+ALTER TABLE public.companies ALTER COLUMN cash_usd TYPE numeric(20, 2);
 
 -- ── indexes expected by schema.ts ────────────────────────────────────
 CREATE INDEX IF NOT EXISTS companies_ws_pipeline_idx
