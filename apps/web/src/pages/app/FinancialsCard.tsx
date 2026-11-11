@@ -98,6 +98,9 @@ function skipReason(activity: ActivityItem[]): string | null {
       if (output.detail.trim() === "no public financials") {
         return "Parallel researched this company and found no public ARR, growth, burn, cash, or runway.";
       }
+      if (/financials research failed/i.test(output.detail)) {
+        return "Financials research failed — profile fields may still have been filled. Re-run Website Enricher.";
+      }
       return output.detail;
     }
     if (/Couldn't enrich|skipped|Parallel researched /i.test(a.summary)) return a.summary;
@@ -234,7 +237,13 @@ export default function FinancialsCard({
           {state === "skipped"
             ? skipReason(activity) ?? "Enrichment did not fill these rows."
             : state === "ok"
-              ? `Website Enricher ran. Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")} — Parallel only writes a number when it finds a public figure.`
+              ? (() => {
+                  const detail = skipReason(activity) ?? "";
+                  if (/financials research failed/i.test(detail)) {
+                    return `Website Enricher filled profile fields, but the financials research pass failed. Re-run to fill ARR, growth, burn, cash, and runway when public.`;
+                  }
+                  return `Website Enricher ran. Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")} — Parallel only writes a number when it finds a public figure.`;
+                })()
               : filled.length > 0
                 ? `Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")}.`
                 : `Empty until Website Enricher runs${domain ? ` on ${domain}` : ""}.`}

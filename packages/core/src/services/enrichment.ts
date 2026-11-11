@@ -23,6 +23,7 @@ export async function enrichCompanyFromDomain(
   const researched = await researchCompany({ name: company.name, domain: company.domain });
   if ("error" in researched) return { enriched: false, detail: researched.error, domain: company.domain };
   const profile = researched.profile;
+  const financialsStatus = researched.financials;
 
   const desc = profile.description;
   const textBlob = [
@@ -123,7 +124,19 @@ export async function enrichCompanyFromDomain(
   }
 
   if (foundersAdded) updated = true;
+
+  const metricKeys = ["arrUsd", "yoyGrowthPct", "netBurnUsd", "cashUsd", "runwayMonths"] as const;
+  const wroteMetrics = wrote.filter((k) => (metricKeys as readonly string[]).includes(k));
+  const skippedMetrics = skipped.filter((k) => (metricKeys as readonly string[]).includes(k));
+
   if (!updated) {
+    if (financialsStatus.status === "error") {
+      return {
+        enriched: false,
+        detail: `financials research failed: ${financialsStatus.error ?? "unknown"}`,
+        domain: company.domain,
+      };
+    }
     const financialsEmpty =
       company.arrUsd == null &&
       company.yoyGrowthPct == null &&
@@ -150,13 +163,23 @@ export async function enrichCompanyFromDomain(
       domain: company.domain,
       patchKeys: wrote,
       skippedKeys: skipped,
+      financialsStatus: financialsStatus.status,
+      financialsError: financialsStatus.error ?? null,
       inferredFields: Object.keys(inferredFields),
       foundersAdded,
     },
   });
 
   const wroteList = [...wrote, foundersAdded ? "founders" : ""].filter(Boolean);
-  return { enriched: true, detail: `patched ${wroteList.join(",")}`, domain: company.domain };
+  let detail = `patched ${wroteList.join(",")}`;
+  if (wroteMetrics.length === 0 && financialsStatus.status === "error") {
+    detail += `; financials research failed: ${financialsStatus.error ?? "unknown"}`;
+  } else if (wroteMetrics.length === 0 && financialsStatus.status === "empty") {
+    detail += "; no public financials";
+  } else if (skippedMetrics.length) {
+    detail += `; skipped ${skippedMetrics.join(",")}`;
+  }
+  return { enriched: true, detail, domain: company.domain };
 }
 
 /** Add founders Parallel found, without duplicating people already on the company. */

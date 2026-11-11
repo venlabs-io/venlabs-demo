@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parallelRunStillActive, parseParallelProfile, readParallelError } from "./parallel.js";
+import {
+  parallelRunStillActive,
+  parseParallelFinancials,
+  parseParallelProfile,
+  parseUsd,
+  readParallelError,
+} from "./parallel.js";
 
 describe("parseParallelProfile", () => {
   it("keeps a researched company profile", () => {
@@ -79,5 +85,24 @@ describe("parseParallelProfile", () => {
 
   it("does not treat a unitless 4.2 as four dollars of ARR", () => {
     expect(parseParallelProfile({ arr_usd: 4.2 })?.arrUsd ?? null).toBeNull();
+  });
+
+  it("reads million/billion words and keeps an all-null financials answer", () => {
+    expect(parseUsd("4.2 million")).toBe(4_200_000);
+    expect(parseUsd("$1.5 billion")).toBe(1_500_000_000);
+    expect(parseParallelFinancials({
+      arr_usd: null,
+      yoy_growth_pct: null,
+      net_burn_usd: null,
+      cash_usd: null,
+      runway_months: null,
+    })).toEqual({
+      arrUsd: null,
+      yoyGrowthPct: null,
+      netBurnUsd: null,
+      cashUsd: null,
+      runwayMonths: null,
+    });
+    expect(parseParallelFinancials({ content: { arr_usd: "12M", yoy_growth_pct: null, net_burn_usd: null, cash_usd: null, runway_months: null } })?.arrUsd).toBe(12_000_000);
   });
 });

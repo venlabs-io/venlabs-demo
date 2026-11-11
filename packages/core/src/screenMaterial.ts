@@ -12,6 +12,9 @@ export function explainEnrichmentSkip(domain: string | null | undefined, detail:
   if (d === "no public financials") {
     return `Parallel researched ${site} and found no public ARR, growth, burn, cash, or runway.`;
   }
+  if (d.startsWith("financials research failed")) {
+    return `Enriched what we could for ${site}, but the financials research pass failed — ${d.replace(/^financials research failed:\s*/i, "")}.`;
+  }
   if (d === "nothing to fill") {
     return `${site} is already filled in. Parallel only writes empty fields, and it found nothing new to add.`;
   }
@@ -24,6 +27,7 @@ function humanizeEnrichDetail(detail: string | null | undefined): string {
   if (d === "no domain") return "no website is on file";
   if (d === "nothing to fill") return "Parallel found nothing new to add";
   if (d === "no public financials") return "Parallel found no public ARR, growth, burn, cash, or runway";
+  if (d.startsWith("financials research failed")) return "the financials research pass failed";
   if (d === "company not found") return "the company record disappeared";
   if (d.startsWith("fetch")) return "the website didn't respond";
   if (d === "PARALLEL_API_KEY is not set") return "company research is not configured";

@@ -155,8 +155,8 @@ export function parallelApiKey(): string | null {
 }
 
 export function parseParallelProfile(content: unknown): ParallelCompanyProfile | null {
-  if (!content || typeof content !== "object") return null;
-  const row = content as Record<string, unknown>;
+  const row = unwrapJsonObject(content);
+  if (!row) return null;
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const year = intInRange(row.founded_year, 1800, 2100);
   const employees = intInRange(row.employee_count, 1, 5_000_000);
@@ -249,8 +249,11 @@ function stripPercent(value: unknown): unknown {
 /** Fits companies.ask_amount / arr_usd numeric(14, 2) — 12 digits before the decimal. */
 export const MAX_NUMERIC_USD = 999_999_999_999;
 
-/** Integer USD. Accepts 4200000, "4200000", or "$4.2M". Drops unitless 4.2 so millions are not stored as $4. */
-function parseUsd(value: unknown, min = 1, max = MAX_NUMERIC_USD): number | null {
+/**
+ * Integer USD. Accepts 4200000, "4200000", "$4.2M", "4.2 million".
+ * Drops unitless 4.2 so millions are not stored as $4.
+ */
+export function parseUsd(value: unknown, min = 1, max = MAX_NUMERIC_USD): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (!Number.isInteger(value) && Math.abs(value) < 1000) return null;
     const n = Math.round(value);
@@ -258,7 +261,17 @@ function parseUsd(value: unknown, min = 1, max = MAX_NUMERIC_USD): number | null
     return n;
   }
   if (typeof value !== "string") return null;
-  const s = value.trim().toLowerCase().replace(/[$,\s]/g, "");
+  let s = value
+    .trim()
+    .toLowerCase()
+    .replace(/,/g, "")
+    .replace(/\$/g, "")
+    .replace(/\busd\b/g, "")
+    .replace(/\bmillions?\b/g, "m")
+    .replace(/\bbillions?\b/g, "b")
+    .replace(/\bthousands?\b/g, "k")
+    .replace(/\bmm\b/g, "m")
+    .replace(/\s+/g, "");
   const m = s.match(/^(-?\d+(?:\.\d+)?)(k|m|mm|b)?$/);
   if (!m) return null;
   const raw = Number(m[1]);
@@ -271,10 +284,59 @@ function parseUsd(value: unknown, min = 1, max = MAX_NUMERIC_USD): number | null
   return n;
 }
 
-export async function researchCompany(input: {
-  name: string;
-  domain: string;
-}): Promise<{ profile: ParallelCompanyProfile } | { error: string }> {
+/** Financials-only parse — keeps all-null results so we know Parallel answered, not failed. */
+export function parseParallelFinancials(content: unknown): {
+  arrUsd: number | null;
+  yoyGrowthPct: number | null;
+  netBurnUsd: number | null;
+  cashUsd: number | null;
+  runwayMonths: number | null;
+} | null {
+  const row = unwrapJsonObject(content);
+  if (!row) return null;
+  return {
+    arrUsd: parseUsd(row.arr_usd),
+    yoyGrowthPct: numInRange(stripPercent(row.yoy_growth_pct), 0, 5_000),
+    netBurnUsd: parseUsd(row.net_burn_usd),
+    cashUsd: parseUsd(row.cash_usd),
+    runwayMonths: intInRange(row.runway_months, 1, 240),
+  };
+}
+
+function unwrapJsonObject(content: unknown): Record<string, unknown> | null {
+  let cur: unknown = content;
+  if (typeof cur === "string") {
+    try {
+      cur = JSON.parse(cur) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!cur || typeof cur !== "object") return null;
+  const obj = cur as Record<string, unknown>;
+  if (obj.content != null && typeof obj.content === "object") {
+    return obj.content as Record<string, unknown>;
+  }
+  if (typeof obj.content === "string") {
+    try {
+      const inner = JSON.parse(obj.content) as unknown;
+      if (inner && typeof inner === "object") return inner as Record<string, unknown>;
+    } catch {
+      /* fall through */
+    }
+  }
+  return obj;
+}
+
+export type CompanyResearch = {
+  profile: ParallelCompanyProfile;
+  /** Financials Parallel pass outcome — never pretend a failed pass was “no public figures”. */
+  financials: { status: "ok" | "empty" | "error"; error?: string };
+};
+
+export async function researchCompany(
+  input: { name: string; domain: string },
+): Promise<CompanyResearch | { error: string }> {
   const apiKey = parallelApiKey();
   if (!apiKey) return { error: "PARALLEL_API_KEY is not set" };
 
@@ -287,10 +349,28 @@ export async function researchCompany(input: {
   if ("error" in profileResult && "error" in financialsResult) {
     return { error: profileResult.error };
   }
-  const profile =
-    "content" in profileResult ? parseParallelProfile(profileResult.content) : null;
-  const financials =
-    "content" in financialsResult ? parseParallelProfile(financialsResult.content) : null;
+
+  const profile = "content" in profileResult ? parseParallelProfile(profileResult.content) : null;
+
+  let financialsStatus: CompanyResearch["financials"] = { status: "empty" };
+  let financials: ReturnType<typeof parseParallelFinancials> = null;
+  if ("error" in financialsResult) {
+    financialsStatus = { status: "error", error: financialsResult.error };
+  } else {
+    financials = parseParallelFinancials(financialsResult.content);
+    if (!financials) {
+      financialsStatus = { status: "error", error: "Parallel financials response was unreadable" };
+    } else {
+      const any =
+        financials.arrUsd != null ||
+        financials.yoyGrowthPct != null ||
+        financials.netBurnUsd != null ||
+        financials.cashUsd != null ||
+        financials.runwayMonths != null;
+      financialsStatus = { status: any ? "ok" : "empty" };
+    }
+  }
+
   if (!profile && !financials) return { error: "Parallel returned no company profile" };
   const merged: ParallelCompanyProfile = {
     description: profile?.description ?? "",
@@ -309,7 +389,7 @@ export async function researchCompany(input: {
     linkedinUrl: profile?.linkedinUrl ?? "",
     founders: profile?.founders ?? [],
   };
-  return { profile: merged };
+  return { profile: merged, financials: financialsStatus };
 }
 
 async function runParallelTask(
