@@ -537,41 +537,37 @@ export async function executeAgentRun(
  * Credits are only charged on successful completion — these do not spend.
  */
 export async function failStaleAgentRuns(ctx: CoreContext): Promise<number> {
-  const staleRunning = await ctx.db.execute(sql`
-    update agent_runs
-    set
-      status = 'failed',
-      error = 'Timed out — process likely interrupted (deploy/restart); no credits charged.',
-      completed_at = now(),
-      steps = coalesce(steps, '[]'::jsonb) || jsonb_build_array(
-        jsonb_build_object(
-          'step', 'failed',
-          'status', 'error',
-          'detail', 'stale running run cleared',
-          'at', now()::text
-        )
-      )
-    where status = 'running'
-      and coalesce(started_at, created_at) < now() - interval '20 minutes'
-    returning id
-  `);
-  const staleQueued = await ctx.db.execute(sql`
-    update agent_runs
-    set
-      status = 'failed',
-      error = 'Queued too long without a worker; no credits charged.',
-      completed_at = now()
-    where status = 'queued'
-      and created_at < now() - interval '60 minutes'
-    returning id
-  `);
-  const runningCount = Array.isArray((staleRunning as { rows?: unknown[] }).rows)
-    ? (staleRunning as { rows: unknown[] }).rows.length
-    : Number((staleRunning as { rowCount?: number }).rowCount ?? 0);
-  const queuedCount = Array.isArray((staleQueued as { rows?: unknown[] }).rows)
-    ? (staleQueued as { rows: unknown[] }).rows.length
-    : Number((staleQueued as { rowCount?: number }).rowCount ?? 0);
-  return runningCount + queuedCount;
+  const staleRunning = await ctx.db
+    .update(agentRuns)
+    .set({
+      status: "failed",
+      error: "Timed out — process likely interrupted (deploy/restart); no credits charged.",
+      completedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(agentRuns.status, "running"),
+        sql`coalesce(${agentRuns.startedAt}, ${agentRuns.createdAt}) < now() - interval '20 minutes'`,
+      ),
+    )
+    .returning({ id: agentRuns.id });
+
+  const staleQueued = await ctx.db
+    .update(agentRuns)
+    .set({
+      status: "failed",
+      error: "Queued too long without a worker; no credits charged.",
+      completedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(agentRuns.status, "queued"),
+        sql`${agentRuns.createdAt} < now() - interval '60 minutes'`,
+      ),
+    )
+    .returning({ id: agentRuns.id });
+
+  return staleRunning.length + staleQueued.length;
 }
 
 /**
