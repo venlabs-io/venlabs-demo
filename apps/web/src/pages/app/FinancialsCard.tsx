@@ -4,7 +4,9 @@ import { api } from "../../lib/api";
 import { Button, money } from "../../components/ui";
 
 const METRICS = [
-  { key: "arrUsd", label: "ARR", unit: "$" },
+  { key: "askAmount", label: "Ask", unit: "$" },
+  { key: "valuation", label: "Valuation", unit: "$" },
+  { key: "arrUsd", label: "ARR / revenue", unit: "$" },
   { key: "yoyGrowthPct", label: "YoY growth", unit: "%" },
   { key: "netBurnUsd", label: "Net burn", unit: "$/mo" },
   { key: "cashUsd", label: "Cash", unit: "$" },
@@ -173,7 +175,7 @@ export default function FinancialsCard({
           <p className="text-[11px] text-paper-500">
             {pending
               ? "Website Enricher is researching public sources…"
-              : "Website Enricher fills empty rows from public sources. It does not overwrite numbers already on file."}
+              : "Shows public figures Parallel finds and leaves gaps where nothing public turned up. Does not overwrite numbers already on file."}
           </p>
         </div>
         <Button
@@ -195,8 +197,8 @@ export default function FinancialsCard({
 
       {!domain && (
         <p className="px-3 py-3 text-[13px] leading-5 text-paper-600">
-          Add a website on this company. The enricher researches the domain and writes ARR, growth, burn, cash, and
-          runway into this card.
+          Add a website on this company. The enricher researches the domain and writes ask, valuation, ARR, growth,
+          burn, cash, and runway into this card when public.
         </p>
       )}
 
@@ -239,13 +241,18 @@ export default function FinancialsCard({
             : state === "ok"
               ? (() => {
                   const detail = skipReason(activity) ?? "";
+                  const gap = missing.join(", ").replace(/, ([^,]*)$/, ", and $1");
+                  const have = filled.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, ", and $1");
                   if (/financials research failed/i.test(detail)) {
-                    return `Website Enricher filled profile fields, but the financials research pass failed. Re-run to fill ARR, growth, burn, cash, and runway when public.`;
+                    return `Website Enricher filled what it could, but the operating-metrics research pass failed. Gaps left: ${gap}.`;
                   }
-                  return `Website Enricher ran. Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")} — Parallel only writes a number when it finds a public figure.`;
+                  if (filled.length) {
+                    return `On file from public sources: ${have}. Still missing ${gap}.`;
+                  }
+                  return `Website Enricher ran and found no public figures for this card. Gaps: ${gap}.`;
                 })()
               : filled.length > 0
-                ? `Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")}.`
+                ? `On file: ${filled.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, ", and $1")}. Still missing ${missing.join(", ").replace(/, ([^,]*)$/, ", and $1")}.`
                 : `Empty until Website Enricher runs${domain ? ` on ${domain}` : ""}.`}
         </p>
       )}

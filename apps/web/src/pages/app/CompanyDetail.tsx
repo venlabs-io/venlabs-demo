@@ -466,6 +466,8 @@ export default function CompanyDetail() {
         companyName={c.name}
         domain={c.domain}
         values={{
+          askAmount: c.askAmount,
+          valuation: c.valuation,
           arrUsd: c.arrUsd,
           yoyGrowthPct: c.yoyGrowthPct,
           netBurnUsd: c.netBurnUsd,

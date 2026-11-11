@@ -113,7 +113,7 @@ const FINANCIALS_OUTPUT_SCHEMA = {
       arr_usd: {
         type: ["integer", "null"],
         description:
-          "Public annual recurring revenue as an integer USD amount (4200000, not 4.2). Search the company site, news, interviews, fundraising coverage, and company databases. Null if no public figure exists. Do not guess.",
+          "Best public annual revenue figure as an integer USD amount (4200000, not 4.2). Prefer ARR for SaaS; otherwise use publicly stated annual revenue / run-rate (e.g. Starlink revenue). Search the company site, news, interviews, fundraising coverage, and company databases. Null only if no public figure exists. Do not guess.",
       },
       yoy_growth_pct: {
         type: ["number", "null"],
