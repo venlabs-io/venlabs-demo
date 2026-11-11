@@ -149,8 +149,12 @@ export default function FinancialsCard({
     queryFn: () => api.get<Array<{ id: string; name: string }>>("/agents"),
   });
   const financialsId = (agentsQ.data ?? []).find((a) => a.name === "Financials Enricher")?.id;
+  const agentsReady = agentsQ.isSuccess;
   const run = useMutation({
-    mutationFn: () => api.post(`/agents/${financialsId}/runs`, { companyId }),
+    mutationFn: () => {
+      if (!financialsId) throw new Error("Financials Enricher is not available in this workspace yet.");
+      return api.post(`/agents/${financialsId}/runs`, { companyId });
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["company", companyId] });
       void qc.invalidateQueries({ queryKey: ["activity", companyId] });
@@ -164,6 +168,14 @@ export default function FinancialsCard({
   const pending = state === "pending" || run.isPending;
   const ask = founderAsk(companyName, missing, founders);
   const hasResearch = Boolean(snapshot?.researchedAt) || facts.length > 0 || state === "ok";
+  const disabledReason = !domain
+    ? "Add a website on this company first."
+    : agentsReady && !financialsId
+      ? "Financials Enricher is still provisioning — refresh in a moment."
+      : !agentsReady
+        ? "Loading agents…"
+        : null;
+  const canRun = Boolean(domain && financialsId && !pending);
 
   async function copyAsk() {
     if (!ask) return;
@@ -190,12 +202,17 @@ export default function FinancialsCard({
           type="button"
           size="xs"
           variant={hasResearch ? "outline" : "primary"}
-          disabled={pending || !financialsId || !domain}
+          disabled={!canRun}
+          title={disabledReason ?? undefined}
           onClick={() => run.mutate()}
         >
           {pending ? "Researching…" : hasResearch ? "Re-run financials" : "Research financials"}
         </Button>
       </header>
+
+      {disabledReason && !pending && (
+        <p className="px-3 py-2 text-[12px] text-paper-600">{disabledReason}</p>
+      )}
 
       {run.isError && (
         <p className="px-3 py-2 text-[12px] text-red-700">

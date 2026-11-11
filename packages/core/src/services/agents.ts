@@ -345,6 +345,8 @@ export async function ensureDefaultAgentWorkflows(
 }
 
 export async function listAgents(ctx: CoreContext, session: Session): Promise<AgentDto[]> {
+  // Keep system agents (e.g. Financials Enricher) present even for workspaces created earlier.
+  await ensureSystemAgents(ctx, session.workspaceId).catch(() => undefined);
   const rows = await ctx.db
     .select()
     .from(agents)
