@@ -532,6 +532,49 @@ export async function executeAgentRun(
 }
 
 /**
+ * Fail runs left `running`/`queued` after a deploy or crashed worker.
+ * Financials Parallel poll maxes at ~12m; anything past 20m is orphaned.
+ * Credits are only charged on successful completion — these do not spend.
+ */
+export async function failStaleAgentRuns(ctx: CoreContext): Promise<number> {
+  const staleRunning = await ctx.db.execute(sql`
+    update agent_runs
+    set
+      status = 'failed',
+      error = 'Timed out — process likely interrupted (deploy/restart); no credits charged.',
+      completed_at = now(),
+      steps = coalesce(steps, '[]'::jsonb) || jsonb_build_array(
+        jsonb_build_object(
+          'step', 'failed',
+          'status', 'error',
+          'detail', 'stale running run cleared',
+          'at', now()::text
+        )
+      )
+    where status = 'running'
+      and coalesce(started_at, created_at) < now() - interval '20 minutes'
+    returning id
+  `);
+  const staleQueued = await ctx.db.execute(sql`
+    update agent_runs
+    set
+      status = 'failed',
+      error = 'Queued too long without a worker; no credits charged.',
+      completed_at = now()
+    where status = 'queued'
+      and created_at < now() - interval '60 minutes'
+    returning id
+  `);
+  const runningCount = Array.isArray((staleRunning as { rows?: unknown[] }).rows)
+    ? (staleRunning as { rows: unknown[] }).rows.length
+    : Number((staleRunning as { rowCount?: number }).rowCount ?? 0);
+  const queuedCount = Array.isArray((staleQueued as { rows?: unknown[] }).rows)
+    ? (staleQueued as { rows: unknown[] }).rows.length
+    : Number((staleQueued as { rowCount?: number }).rowCount ?? 0);
+  return runningCount + queuedCount;
+}
+
+/**
  * Scheduler tick: find active scheduled agents whose nextRunAt is due,
  * create a queued run for each, and enqueue them. Called every minute by
  * the worker loop.

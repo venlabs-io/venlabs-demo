@@ -391,9 +391,11 @@ export async function startWorkers(ctx: CoreContext, boss: PgBoss, concurrency: 
     }
   });
 
-  // scheduler tick for codified agents with a schedule
+  // scheduler tick for codified agents with a schedule + clear orphaned runs
   await boss.work("agent-scheduler-tick", { batchSize: 1, pollingIntervalSeconds: 60 }, async () => {
-    const { scheduleDueAgents } = await import("./agentRunner.js");
+    const { scheduleDueAgents, failStaleAgentRuns } = await import("./agentRunner.js");
+    const cleared = await failStaleAgentRuns(ctx);
+    if (cleared > 0) console.warn(`[agent-scheduler] cleared ${cleared} stale agent run(s)`);
     await scheduleDueAgents(ctx);
   });
   await boss.schedule("agent-scheduler-tick", "* * * * *", {});
