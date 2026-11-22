@@ -1164,7 +1164,7 @@ function Footer() {
           </div>
         </div>
         <p className="mt-12 border-t border-paper-900/[0.08] pt-6 text-xs text-paper-400">
-          © 2026 VentureLabs. Temporary Venture Labs demo.
+          © 2026 VentureLabs. Temporary Venture Labs demo · local automations probe
         </p>
       </div>
     </footer>
