@@ -287,6 +287,19 @@ export async function processEmailMessage(
           result.createdCompanies.push(company!.name);
           result.createdDeals.push(company!.id);
 
+          // the default enrich + screen workflows trigger on company.created
+          await logActivity(ctx, tx, {
+            workspaceId,
+            entityType: "company",
+            entityId: company!.id,
+            companyId,
+            dealId: company!.id,
+            type: "company.created",
+            summary: `Company "${company!.name}" created from inbound email`,
+            actor: "system",
+            data: { emailId, from: email.fromEmail },
+          });
+
           await logActivity(ctx, tx, {
             workspaceId,
             entityType: "deal",

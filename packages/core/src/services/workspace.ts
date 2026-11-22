@@ -495,6 +495,19 @@ export async function submitIntakeForm(
         })
         .returning();
       companyId = company.id;
+
+      // the default enrich + screen workflows trigger on company.created
+      await logActivity(ctx, tx, {
+        workspaceId: form.workspaceId,
+        entityType: "company",
+        entityId: companyId,
+        companyId,
+        dealId: companyId,
+        type: "company.created",
+        summary: `Company "${company.name}" created via intake form`,
+        actor: "system",
+        data: { form: form.slug },
+      });
     }
 
     await logActivity(ctx, tx, {
