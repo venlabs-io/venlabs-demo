@@ -485,7 +485,7 @@ export function DemoPasscode() {
       ? "No passcode? Leave your details and we’ll follow up to schedule a walkthrough."
       : view === "sent"
         ? "Thanks — we’ll be in touch shortly to schedule your walkthrough."
-        : "VentureLabs isn’t public yet. Enter the passcode to try the seeded workspace.";
+        : "VentureLabs isn’t public yet. Enter the passcode to try the seeded workspace, or book a demo.";
 
   return (
     <AuthLayout title={title} subtitle={subtitle}>
@@ -603,22 +603,24 @@ export function DemoPasscode() {
               Continue
             </button>
           </form>
-          <div className="mt-6 border-t border-paper-900/[0.08] pt-4 text-center">
-            <p className="text-xs text-paper-500">Don’t have a passcode?</p>
-            <button
-              type="button"
-              onClick={() => setView("book")}
-              className="mt-1 text-sm font-medium text-brand-700 hover:underline"
-            >
-              Book a demo
-            </button>
-            <p className="mt-1 text-xs text-paper-500">
-              or email{" "}
-              <a href={`mailto:${DEMO_BOOKING_EMAIL}`} className="font-medium text-brand-700 hover:underline">
-                {DEMO_BOOKING_EMAIL}
-              </a>
-            </p>
+          <div className="my-6 flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-paper-400">
+            <span className="h-px flex-1 bg-paper-900/[0.08]" />
+            or
+            <span className="h-px flex-1 bg-paper-900/[0.08]" />
           </div>
+          <button
+            type="button"
+            onClick={() => setView("book")}
+            className="w-full rounded-lg border border-paper-900/[0.2] bg-white px-4 py-2.5 text-sm font-semibold text-paper-900 transition hover:border-paper-900/[0.4] hover:bg-paper-50"
+          >
+            Book a demo
+          </button>
+          <p className="mt-3 text-center text-xs text-paper-500">
+            No passcode? Book a walkthrough, or email{" "}
+            <a href={`mailto:${DEMO_BOOKING_EMAIL}`} className="font-medium text-brand-700 hover:underline">
+              {DEMO_BOOKING_EMAIL}
+            </a>
+          </p>
         </>
       )}
     </AuthLayout>
