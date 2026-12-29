@@ -5,6 +5,9 @@ import { VenlabsLogo } from "../components/VenlabsLogo";
 import { useAuth } from "../lib/auth";
 import { isAuthRequired, supabase, supabaseConfigured } from "../lib/supabase";
 import { checkDemoPasscode, hasDemoAccess, unlockDemo } from "../lib/demo-gate";
+import { apiUrl } from "../lib/api";
+
+const DEMO_BOOKING_EMAIL = "josiah@venlabs.io";
 
 /**
  * Email + password Auth against Supabase (venlabs-demo). Google / social
@@ -412,6 +415,10 @@ export function DemoPasscode() {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [shake, setShake] = useState(false);
+  const [view, setView] = useState<"passcode" | "book" | "sent">("passcode");
+  const [booking, setBooking] = useState(false);
+  const [bookError, setBookError] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ name: "", email: "", firm: "", note: "" });
 
   const next =
     (location.state as { from?: string } | null)?.from &&
@@ -434,34 +441,186 @@ export function DemoPasscode() {
     navigate(next, { replace: true });
   }
 
+  function bookingMailto(d: typeof draft): string {
+    const subject = `Demo request — ${d.firm.trim() || d.name.trim() || "VentureLabs"}`;
+    const body = [
+      `Name: ${d.name.trim()}`,
+      `Email: ${d.email.trim()}`,
+      d.firm.trim() ? `Firm: ${d.firm.trim()}` : "",
+      d.note.trim() ? `Note: ${d.note.trim()}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return `mailto:${DEMO_BOOKING_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
+
+  async function onBook(e: FormEvent) {
+    e.preventDefault();
+    setBooking(true);
+    setBookError(null);
+    try {
+      const res = await fetch(apiUrl("/api/v1/public/demo-requests"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: draft.name.trim(),
+          email: draft.email.trim(),
+          firm: draft.firm.trim() || undefined,
+          note: draft.note.trim() || undefined,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setView("sent");
+    } catch {
+      setBookError("Could not save your request. Email it instead:");
+    } finally {
+      setBooking(false);
+    }
+  }
+
+  const title =
+    view === "book" ? "Book a demo" : view === "sent" ? "Request received" : "This demo is private";
+  const subtitle =
+    view === "book"
+      ? "No passcode? Leave your details and we’ll follow up to schedule a walkthrough."
+      : view === "sent"
+        ? "Thanks — we’ll be in touch shortly to schedule your walkthrough."
+        : "VentureLabs isn’t public yet. Enter the passcode to try the seeded workspace.";
+
   return (
-    <AuthLayout
-      title="This demo is private"
-      subtitle="VentureLabs isn’t public yet. Enter the passcode to try the seeded workspace."
-    >
-      <form className={`space-y-4 ${shake ? "animate-shake" : ""}`} onSubmit={onSubmit}>
-        <FieldError message={error} />
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-paper-700">Passcode</span>
-          <input
-            required
-            type="password"
-            autoComplete="off"
-            name="demo-passcode"
-            autoFocus
-            value={code}
-            onChange={(ev) => {
-              setCode(ev.target.value);
-              if (error) setError(null);
+    <AuthLayout title={title} subtitle={subtitle}>
+      {view === "sent" ? (
+        <div className="space-y-4">
+          <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            Your demo request was sent to the VentureLabs team.
+          </p>
+          <button
+            type="button"
+            className={primaryBtn}
+            onClick={() => {
+              setView("passcode");
+              setDraft({ name: "", email: "", firm: "", note: "" });
             }}
-            placeholder="Enter passcode"
-            className={input}
-          />
-        </label>
-        <button type="submit" className={primaryBtn}>
-          Continue
-        </button>
-      </form>
+          >
+            Enter a passcode
+          </button>
+        </div>
+      ) : view === "book" ? (
+        <form className="space-y-4" onSubmit={onBook}>
+          {bookError && (
+            <div className="space-y-2">
+              <FieldError message={bookError} />
+              <a
+                href={bookingMailto(draft)}
+                className="block rounded-lg border border-paper-900/[0.16] px-3 py-2 text-center text-xs font-medium text-paper-800 transition hover:bg-paper-50"
+              >
+                Email {DEMO_BOOKING_EMAIL}
+              </a>
+            </div>
+          )}
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-paper-700">Name</span>
+            <input
+              required
+              type="text"
+              autoComplete="name"
+              name="demo-name"
+              autoFocus
+              value={draft.name}
+              onChange={(ev) => setDraft({ ...draft, name: ev.target.value })}
+              className={input}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-paper-700">Work email</span>
+            <input
+              required
+              type="email"
+              autoComplete="email"
+              name="demo-email"
+              value={draft.email}
+              onChange={(ev) => setDraft({ ...draft, email: ev.target.value })}
+              className={input}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-paper-700">Firm (optional)</span>
+            <input
+              type="text"
+              autoComplete="organization"
+              name="demo-firm"
+              value={draft.firm}
+              onChange={(ev) => setDraft({ ...draft, firm: ev.target.value })}
+              className={input}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-paper-700">What would you like to see? (optional)</span>
+            <textarea
+              name="demo-note"
+              rows={3}
+              value={draft.note}
+              onChange={(ev) => setDraft({ ...draft, note: ev.target.value })}
+              className={`${input} resize-y`}
+            />
+          </label>
+          <button type="submit" disabled={booking} className={primaryBtn}>
+            {booking ? "Sending…" : "Request demo"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBookError(null);
+              setView("passcode");
+            }}
+            className="w-full text-center text-xs font-medium text-paper-500 transition hover:text-paper-800"
+          >
+            Back to passcode
+          </button>
+        </form>
+      ) : (
+        <>
+          <form className={`space-y-4 ${shake ? "animate-shake" : ""}`} onSubmit={onSubmit}>
+            <FieldError message={error} />
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-paper-700">Passcode</span>
+              <input
+                required
+                type="password"
+                autoComplete="off"
+                name="demo-passcode"
+                autoFocus
+                value={code}
+                onChange={(ev) => {
+                  setCode(ev.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="Enter passcode"
+                className={input}
+              />
+            </label>
+            <button type="submit" className={primaryBtn}>
+              Continue
+            </button>
+          </form>
+          <div className="mt-6 border-t border-paper-900/[0.08] pt-4 text-center">
+            <p className="text-xs text-paper-500">Don’t have a passcode?</p>
+            <button
+              type="button"
+              onClick={() => setView("book")}
+              className="mt-1 text-sm font-medium text-brand-700 hover:underline"
+            >
+              Book a demo
+            </button>
+            <p className="mt-1 text-xs text-paper-500">
+              or email{" "}
+              <a href={`mailto:${DEMO_BOOKING_EMAIL}`} className="font-medium text-brand-700 hover:underline">
+                {DEMO_BOOKING_EMAIL}
+              </a>
+            </p>
+          </div>
+        </>
+      )}
     </AuthLayout>
   );
 }

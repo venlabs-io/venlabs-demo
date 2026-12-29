@@ -76,6 +76,26 @@ const routes: FastifyPluginAsync = async (app) => {
     ) as Record<string, string>;
     return core().session.submitIntakeForm(core().ctx, (req.params as { slug: string }).slug, clean);
   });
+
+  /* ── public "book a demo" request (passcode gate → demo_requests) ─ */
+  app.post("/public/demo-requests", async (req, reply) => {
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(120),
+        email: z.string().trim().email().max(200),
+        firm: z.string().trim().max(160).optional(),
+        note: z.string().trim().max(2000).optional(),
+      })
+      .parse(req.body ?? {});
+    const { demoRequests } = await import("@copyr/db/schema.js");
+    await core().db.insert(demoRequests).values({
+      name: input.name,
+      email: input.email,
+      firm: input.firm || null,
+      note: input.note || null,
+    });
+    return reply.status(201).send({ ok: true });
+  });
 };
 
 export default routes;

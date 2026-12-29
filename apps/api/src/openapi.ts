@@ -72,6 +72,7 @@ const PATHS: Record<string, PathSpec> = {
   "/share-links/{id}/views": P("sharing", "Access log for a share link", { get: true }),
   "/public/share/{token}": P("public", "Public shared record (password-gated)", { get: true }),
   "/public/forms/{slug}": P("public", "Intake form definition / submission", { get: true, post: true }),
+  "/public/demo-requests": P("public", "Book-a-demo request from the passcode gate", { post: true }),
   "/api-keys": P("workspace", "Agent API keys", { get: true, post: true }),
   "/intake-forms": P("forms", "Intake forms", { get: true, post: true }),
 };
