@@ -1411,3 +1411,15 @@ export const savedViews = pgTable(
     uniqueIndex("saved_views_ws_name_idx").on(t.workspaceId, t.name),
   ],
 );
+
+/* ─────────────────────────── demo requests ────────────────────────── */
+
+/** "Book a demo" requests from the passcode gate (public, no workspace). */
+export const demoRequests = pgTable("demo_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  firm: text("firm"),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
