@@ -5,7 +5,6 @@ import { VenlabsLogo } from "../components/VenlabsLogo";
 import { useAuth } from "../lib/auth";
 import { isAuthRequired, supabase, supabaseConfigured } from "../lib/supabase";
 import { checkDemoPasscode, hasDemoAccess, unlockDemo } from "../lib/demo-gate";
-import { apiUrl } from "../lib/api";
 
 const DEMO_BOOKING_EMAIL = "josiah@venlabs.io";
 
@@ -416,8 +415,6 @@ export function DemoPasscode() {
   const [error, setError] = useState<string | null>(null);
   const [shake, setShake] = useState(false);
   const [view, setView] = useState<"passcode" | "book" | "sent">("passcode");
-  const [booking, setBooking] = useState(false);
-  const [bookError, setBookError] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", email: "", firm: "", note: "" });
 
   const next =
@@ -454,46 +451,34 @@ export function DemoPasscode() {
     return `mailto:${DEMO_BOOKING_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   }
 
-  async function onBook(e: FormEvent) {
+  function onBook(e: FormEvent) {
     e.preventDefault();
-    setBooking(true);
-    setBookError(null);
-    try {
-      const res = await fetch(apiUrl("/api/v1/public/demo-requests"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: draft.name.trim(),
-          email: draft.email.trim(),
-          firm: draft.firm.trim() || undefined,
-          note: draft.note.trim() || undefined,
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setView("sent");
-    } catch {
-      setBookError("Could not save your request. Email it instead:");
-    } finally {
-      setBooking(false);
-    }
+    window.location.href = bookingMailto(draft);
+    setView("sent");
   }
 
   const title =
-    view === "book" ? "Book a demo" : view === "sent" ? "Request received" : "This demo is private";
+    view === "book" ? "Book a demo" : view === "sent" ? "Email ready to send" : "This demo is private";
   const subtitle =
     view === "book"
-      ? "No passcode? Leave your details and we’ll follow up to schedule a walkthrough."
+      ? "No passcode? Leave your details and we’ll open an email to the VentureLabs team."
       : view === "sent"
-        ? "Thanks — we’ll be in touch shortly to schedule your walkthrough."
+        ? `Send the pre-filled email to ${DEMO_BOOKING_EMAIL} to book your walkthrough.`
         : "VentureLabs isn’t public yet. Enter the passcode to try the seeded workspace, or book a demo.";
 
   return (
     <AuthLayout title={title} subtitle={subtitle}>
       {view === "sent" ? (
         <div className="space-y-4">
-          <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-            Your demo request was sent to the VentureLabs team.
+          <p className="rounded-lg border border-paper-900/[0.12] bg-paper-50 px-3 py-2 text-xs text-paper-700">
+            Your email app should have opened with the request ready to send. If it did not open, email it directly:
           </p>
+          <a
+            href={bookingMailto(draft)}
+            className="block rounded-lg border border-paper-900/[0.2] bg-white px-4 py-2.5 text-center text-sm font-semibold text-paper-900 transition hover:border-paper-900/[0.4] hover:bg-paper-50"
+          >
+            Email {DEMO_BOOKING_EMAIL}
+          </a>
           <button
             type="button"
             className={primaryBtn}
@@ -507,17 +492,6 @@ export function DemoPasscode() {
         </div>
       ) : view === "book" ? (
         <form className="space-y-4" onSubmit={onBook}>
-          {bookError && (
-            <div className="space-y-2">
-              <FieldError message={bookError} />
-              <a
-                href={bookingMailto(draft)}
-                className="block rounded-lg border border-paper-900/[0.16] px-3 py-2 text-center text-xs font-medium text-paper-800 transition hover:bg-paper-50"
-              >
-                Email {DEMO_BOOKING_EMAIL}
-              </a>
-            </div>
-          )}
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-paper-700">Name</span>
             <input
@@ -564,15 +538,12 @@ export function DemoPasscode() {
               className={`${input} resize-y`}
             />
           </label>
-          <button type="submit" disabled={booking} className={primaryBtn}>
-            {booking ? "Sending…" : "Request demo"}
+          <button type="submit" className={primaryBtn}>
+            Email my request
           </button>
           <button
             type="button"
-            onClick={() => {
-              setBookError(null);
-              setView("passcode");
-            }}
+            onClick={() => setView("passcode")}
             className="w-full text-center text-xs font-medium text-paper-500 transition hover:text-paper-800"
           >
             Back to passcode
