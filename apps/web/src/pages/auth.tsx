@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ThemeToggle, useTheme } from "../lib/theme";
+import { VenlabsLogo } from "../components/VenlabsLogo";
 import { useAuth } from "../lib/auth";
 import { isAuthRequired, supabase, supabaseConfigured } from "../lib/supabase";
 import { checkDemoPasscode, hasDemoAccess, unlockDemo } from "../lib/demo-gate";
@@ -29,8 +30,7 @@ export function AuthLayout({
       <header className="border-b border-paper-900/[0.08] bg-paper-100/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5" aria-label="VentureLabs home">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-paper-900 font-serif text-base font-semibold leading-none text-paper-50">V</span>
-            <span className="font-serif text-xl tracking-tight text-paper-900">VentureLabs</span>
+            <VenlabsLogo className="h-7 w-auto" />
           </Link>
           <ThemeToggle dark={dark} onToggle={toggle} />
         </div>

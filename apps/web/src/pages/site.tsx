@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { POSTS, CHANGELOG, type Post } from "../content/site";
 import { ThemeToggle, useTheme } from "../lib/theme";
+import { VenlabsLogo } from "../components/VenlabsLogo";
 
 /* Shared chrome for secondary marketing pages. */
 export function SitePage({
@@ -18,8 +19,7 @@ export function SitePage({
       <header className="border-b border-slate-200 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-950/80">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <Link to="/" className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-paper-900 font-serif text-base font-semibold leading-none text-paper-50">V</span>
-            <span className="font-serif font-semibold tracking-tight">VentureLabs</span>
+            <VenlabsLogo className="h-6 w-auto" />
           </Link>
           <div className="flex items-center gap-3">
             <ThemeToggle dark={dark} onToggle={toggle} />
