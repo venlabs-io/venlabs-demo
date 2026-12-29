@@ -10,6 +10,7 @@ import {
   IconSpark,
   IconTrendUp,
 } from "../components/icons";
+import { VenlabsLogo } from "../components/VenlabsLogo";
 
 /* ---------------------------------- shared --------------------------------- */
 
@@ -79,21 +80,8 @@ function ArrowLink({ to = "#features", children }: { to?: string; children: Reac
 const btnDark =
   "inline-flex h-11 items-center justify-center rounded-lg bg-paper-900 px-6 text-sm font-medium text-paper-50 transition hover:bg-paper-800";
 
-function Logo({ light = false }: { light?: boolean }) {
-  return (
-    <span className="flex items-center gap-2.5">
-      <span
-        className={`flex h-7 w-7 items-center justify-center rounded-md font-serif text-base font-semibold ${
-          light ? "bg-paper-50 text-paper-900" : "bg-paper-900 text-paper-50"
-        }`}
-      >
-        V
-      </span>
-      <span className={`font-serif text-xl tracking-tight ${light ? "text-paper-50" : "text-paper-900"}`}>
-        VentureLabs
-      </span>
-    </span>
-  );
+function Logo() {
+  return <VenlabsLogo className="h-7 w-auto" />;
 }
 
 /* ----------------------------------- nav ----------------------------------- */

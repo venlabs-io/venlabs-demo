@@ -1,6 +1,7 @@
 import { useParams, Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { Button, Spinner, inputCls } from "../components/ui";
+import { VenlabsLogo } from "../components/VenlabsLogo";
 import { apiUrl } from "../lib/api";
 
 interface FormDef {
@@ -33,7 +34,7 @@ export default function PublicIntakeForm() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-brand-50 to-white p-4">
       <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <div className="mb-6 flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">V</span>
+          <VenlabsLogo variant="mark" className="h-7 w-auto" />
           <span className="font-semibold tracking-tight text-slate-900">VentureLabs Pitch</span>
         </div>
 
